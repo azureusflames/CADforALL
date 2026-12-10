@@ -1,0 +1,26 @@
+[
+  {"cmd": "new_document", "name": "Bolted plate", "units": "mm"},
+  {"cmd": "create_sketch", "name": "Plate sketch", "plane": "Top",
+   "entities": [
+     {"rect": {"center": [0, 0], "size": [60, 40]}},
+     {"circle": {"center": [-22, -12], "diameter": 6.6}},
+     {"circle": {"center": [22, -12], "diameter": 6.6}},
+     {"circle": {"center": [22, 12], "diameter": 6.6}},
+     {"circle": {"center": [-22, 12], "diameter": 6.6}},
+     {"circle": {"center": [0, 0], "diameter": 6}}
+   ]},
+  {"cmd": "extrude", "name": "Plate", "depth": "8 mm"},
+  {"cmd": "list_standard_parts", "part": "socket_head_cap_screw", "size": "M6"},
+  {"cmd": "insert_standard_part", "part": "flat_washer", "size": "M6", "hole": {"type": "cylinder", "near": [-22, -12, 4]}},
+  {"cmd": "insert_standard_part", "part": "socket_head_cap_screw", "size": "M6", "length": "20 mm",
+   "hole": {"type": "cylinder", "body": "Part 1", "near": [-22, -12, 4]}, "offset": "1.6 mm"},
+  {"cmd": "insert_standard_part", "part": "hex_nut", "size": "M6", "hole": {"type": "cylinder", "body": "Part 1", "near": [-22, -12, 4]}, "flip": true},
+  {"cmd": "insert_standard_part", "part": "button_head_screw", "size": "M6", "length": "16 mm", "hole": {"type": "cylinder", "body": "Part 1", "near": [22, -12, 4]}},
+  {"cmd": "insert_standard_part", "part": "hex_bolt", "size": "M6", "length": "30 mm", "hole": {"type": "cylinder", "body": "Part 1", "near": [22, 12, 4]}},
+  {"cmd": "insert_standard_part", "part": "nylon_lock_nut", "size": "M6", "hole": {"type": "cylinder", "body": "Part 1", "near": [22, 12, 4]}, "flip": true},
+  {"cmd": "insert_standard_part", "part": "socket_head_cap_screw", "size": "M6", "length": "12 mm", "thread": "modeled",
+   "hole": {"type": "cylinder", "body": "Part 1", "near": [-22, 12, 4]}},
+  {"cmd": "insert_standard_part", "name": "Dowel", "part": "dowel_pin", "size": "6", "length": "16 mm", "hole": {"type": "cylinder", "body": "Part 1", "radius": 3}, "offset": "4 mm"},
+  {"cmd": "fit", "hole": {"type": "cylinder", "body": "Part 1", "radius": 3}, "shaft": {"type": "cylinder", "created_by": "Dowel"}, "preset": "snug"},
+  {"cmd": "render_view", "view": "iso", "width": 640, "height": 420}
+]

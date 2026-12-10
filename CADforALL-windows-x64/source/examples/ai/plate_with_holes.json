@@ -1,0 +1,34 @@
+[
+  {"cmd": "new_document", "name": "Plate with holes", "units": "mm"},
+  {"cmd": "set_variable", "name": "width", "value": "80 mm"},
+  {"cmd": "set_variable", "name": "height", "value": "50 mm"},
+  {"cmd": "set_variable", "name": "thickness", "value": "10 mm"},
+  {"cmd": "set_variable", "name": "hole_d", "value": "8 mm"},
+  {"cmd": "set_variable", "name": "inset", "value": "10 mm"},
+  {"cmd": "create_sketch", "name": "Plate sketch", "plane": "Top",
+   "entities": [
+     {"rect": {"corner": [0, 0], "size": [80, 50]}},
+     {"circle": {"center": [10, 10], "diameter": 8}},
+     {"circle": {"center": [70, 10], "diameter": 8}},
+     {"circle": {"center": [70, 40], "diameter": 8}},
+     {"circle": {"center": [10, 40], "diameter": 8}}
+   ],
+   "constraints": [
+     {"coincident": ["0.corner0", "origin"]},
+     {"length": "0.bottom", "value": "#width"},
+     {"length": "0.right", "value": "#height"},
+     {"diameter": 1, "value": "#hole_d"},
+     {"equal": [1, 2, 3, 4]},
+     {"hdistance": ["0.corner0", "1.center"], "value": "#inset"},
+     {"vdistance": ["0.corner0", "1.center"], "value": "#inset"},
+     {"hdistance": ["2.center", "0.corner1"], "value": "#inset"},
+     {"vdistance": ["0.corner1", "2.center"], "value": "#inset"},
+     {"hdistance": ["3.center", "0.corner2"], "value": "#inset"},
+     {"vdistance": ["3.center", "0.corner2"], "value": "#inset"},
+     {"hdistance": ["0.corner3", "4.center"], "value": "#inset"},
+     {"vdistance": ["4.center", "0.corner3"], "value": "#inset"}
+   ]},
+  {"cmd": "extrude", "name": "Plate", "depth": "#thickness"},
+  {"cmd": "chamfer", "edges": {"of_face": "top", "type": "line"}, "distance": "1 mm"},
+  {"cmd": "mass_properties", "density": 2.7}
+]

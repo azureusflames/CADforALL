@@ -1,0 +1,18 @@
+[package]
+name = "cad-parts"
+description = "Standard parts library for CADforALL: table-driven screws, nuts, washers, inserts, bearings, pins; fit/tolerance presets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+cad-geom.workspace = true
+cad-mesh.workspace = true
+cad-kernel.workspace = true
+cad-mech.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

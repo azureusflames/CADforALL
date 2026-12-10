@@ -1,0 +1,10 @@
+[package]
+name = "cad-geom"
+description = "Curves and surfaces (analytic + NURBS) for CADforALL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+serde.workspace = true

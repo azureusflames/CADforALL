@@ -1,0 +1,14 @@
+[
+  {"cmd": "new_document", "name": "Plate with hole patterns", "units": "mm"},
+  {"cmd": "create_sketch", "name": "Plate sketch", "plane": "Top",
+   "entities": [{"rect": {"corner": [0, 0], "size": [120, 60]}}]},
+  {"cmd": "extrude", "name": "Plate", "depth": "12 mm"},
+  {"cmd": "hole", "name": "M5 clearance", "face": "top", "points": [[15, 15], [15, 45]], "size": "M5"},
+  {"cmd": "hole", "name": "M6 counterbore", "face": "top", "points": [[45, 15], [45, 45]], "type": "counterbore", "size": "M6"},
+  {"cmd": "hole", "name": "M6 countersink", "face": "top", "points": [[75, 15], [75, 45]], "type": "countersink", "size": "M6"},
+  {"cmd": "hole", "name": "M8 tapped", "face": "top", "points": [[105, 30]], "tapped": true, "size": "M8", "depth": "10 mm", "tap_depth": "8 mm"},
+  {"cmd": "create_sketch", "name": "Pattern points", "plane": "Top",
+   "entities": [{"point": [30, 30]}, {"point": [90, 30]}]},
+  {"cmd": "hole", "name": "M4 close fit from below", "sketch": "Pattern points", "size": "M4", "fit": "close"},
+  {"cmd": "info"}
+]

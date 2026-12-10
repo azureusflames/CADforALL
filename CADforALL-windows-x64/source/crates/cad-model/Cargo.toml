@@ -1,0 +1,25 @@
+[package]
+name = "cad-model"
+description = "Parametric document: feature history, regeneration, undo for CADforALL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+cad-geom.workspace = true
+cad-mesh.workspace = true
+cad-kernel.workspace = true
+cad-mech.workspace = true
+cad-parts.workspace = true
+cad-inspect.workspace = true
+cad-sketch.workspace = true
+cad-expr.workspace = true
+cad-assembly.workspace = true
+cad-drawing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+cad-sketch.workspace = true

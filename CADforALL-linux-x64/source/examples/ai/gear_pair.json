@@ -1,0 +1,13 @@
+[
+  {"cmd": "new_document", "name": "Gear pair"},
+  {"cmd": "set_variable", "name": "mod", "value": "2 mm"},
+  {"cmd": "set_variable", "name": "z1", "value": "18"},
+  {"cmd": "set_variable", "name": "z2", "value": "36"},
+  {"cmd": "gear", "name": "Pinion", "teeth": "#z1", "module": "#mod", "face_width": "12 mm",
+   "bore": "8 mm", "backlash": "0.1 mm"},
+  {"cmd": "gear", "name": "Wheel", "teeth": "#z2", "module": "#mod", "face_width": "12 mm",
+   "bore": "12 mm", "backlash": "0.1 mm", "hub_diameter": "24 mm", "hub_length": "8 mm",
+   "position": ["#mod * (#z1 + #z2) / 2", "0 mm"], "rotation": "180 deg - 180 deg / #z2"},
+  {"cmd": "measure", "a": {"face": {"type": "cylinder", "radius": "4 mm"}}, "b": {"face": {"type": "cylinder", "radius": "6 mm"}}},
+  {"cmd": "render_view", "view": "top", "width": 500, "height": 320}
+]

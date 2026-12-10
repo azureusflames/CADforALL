@@ -1,0 +1,14 @@
+[
+  {"cmd": "new_document", "name": "Worm drive"},
+  {"cmd": "set_variable", "name": "mod", "value": "2 mm"},
+  {"cmd": "set_variable", "name": "z", "value": "30"},
+  {"cmd": "set_variable", "name": "starts", "value": "1"},
+  {"cmd": "set_variable", "name": "wl", "value": "36 mm"},
+  {"cmd": "gear", "name": "Worm wheel", "type": "worm_wheel", "teeth": "#z", "module": "#mod", "starts": "#starts",
+   "face_width": "12 mm", "bore": "10 mm", "worm_length": "#wl"},
+  {"cmd": "gear", "name": "Worm", "type": "worm", "module": "#mod", "starts": "#starts", "face_width": "#wl",
+   "bore": "6 mm", "keyed": false, "backlash": "0.15 mm", "plane": "Right",
+   "position": ["(10 * #mod + #mod * #z) / 2", "6 mm"], "offset": "-#wl / 2",
+   "rotation": "-57.29577951 deg * #wl / (#mod * #starts) - 180 deg"},
+  {"cmd": "render_view", "view": "iso", "width": 600, "height": 450}
+]

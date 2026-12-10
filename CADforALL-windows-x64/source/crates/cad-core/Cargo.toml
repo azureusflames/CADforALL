@@ -1,0 +1,10 @@
+[package]
+name = "cad-core"
+description = "Shared math, tolerances, units and identifiers for CADforALL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true

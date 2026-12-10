@@ -1,0 +1,30 @@
+[
+  {"cmd": "new_document", "name": "L bracket"},
+  {"cmd": "set_variable", "name": "t", "value": "8 mm"},
+  {"cmd": "create_sketch", "name": "L profile", "plane": "Front",
+   "entities": [
+     {"polyline": {"points": [[0, 0], [60, 0], [60, 8], [8, 8], [8, 50], [0, 50]], "closed": true}}
+   ],
+   "constraints": [
+     {"coincident": ["0.pt0", "origin"]},
+     {"horizontal": ["0.seg0", "0.seg2"]},
+     {"vertical": ["0.seg1", "0.seg3", "0.seg5"]},
+     {"length": "0.seg0", "value": "60 mm"},
+     {"length": "0.seg5", "value": "50 mm"},
+     {"length": "0.seg1", "value": "#t"},
+     {"hdistance": ["0.pt4", "0.pt5"], "value": "#t"}
+   ]},
+  {"cmd": "extrude", "name": "Bracket", "depth": "40 mm", "symmetric": true},
+  {"cmd": "create_sketch", "name": "Base holes", "plane": "Top",
+   "entities": [
+     {"circle": {"center": [40, -10], "diameter": 6}},
+     {"circle": {"center": [40, 10], "diameter": 6}}
+   ]},
+  {"cmd": "extrude", "name": "Base holes cut", "op": "remove", "through_all": true},
+  {"cmd": "create_sketch", "name": "Upright hole", "plane": "Right",
+   "entities": [{"circle": {"center": [0, 32], "diameter": 8}}]},
+  {"cmd": "extrude", "name": "Upright hole cut", "op": "remove", "through_all": true},
+  {"cmd": "fillet", "name": "Inner fillet", "edges": {"parallel_to": "Y", "near": [8, 0, 8]}, "radius": "5 mm"},
+  {"cmd": "fillet", "name": "Outer round", "edges": {"parallel_to": "Y", "near": [0, 0, 0]}, "radius": "10 mm"},
+  {"cmd": "info"}
+]

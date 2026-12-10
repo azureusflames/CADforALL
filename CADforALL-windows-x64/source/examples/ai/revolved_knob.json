@@ -1,0 +1,13 @@
+[
+  {"cmd": "new_document", "name": "Revolved knob"},
+  {"cmd": "create_sketch", "name": "Profile", "plane": "Front",
+   "entities": [
+     {"polyline": {"points": [[0, 0], [20, 0], [20, 8], [16, 12], [12, 12], [12, 25], [0, 25]], "closed": true}}
+   ]},
+  {"cmd": "revolve", "name": "Knob body", "axis": "Z"},
+  {"cmd": "create_sketch", "name": "Bore sketch", "plane": {"face": "bottom"},
+   "entities": [{"circle": {"center": [0, 0], "diameter": 6}}]},
+  {"cmd": "extrude", "name": "Bore", "op": "remove", "depth": "15 mm"},
+  {"cmd": "render_view", "view": "iso", "width": 400, "height": 300},
+  {"cmd": "measure", "a": {"face": {"type": "cylinder", "radius": "3 mm"}}}
+]

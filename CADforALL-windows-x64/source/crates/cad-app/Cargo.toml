@@ -1,0 +1,44 @@
+[package]
+name = "cad-app"
+description = "CADforALL desktop application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "cadforall"
+path = "src/main.rs"
+
+[dependencies]
+cad-core.workspace = true
+cad-mesh.workspace = true
+cad-sketch.workspace = true
+cad-geom.workspace = true
+cad-expr.workspace = true
+cad-kernel.workspace = true
+cad-assembly.workspace = true
+cad-drawing.workspace = true
+cad-model.workspace = true
+cad-mech.workspace = true
+cad-parts.workspace = true
+cad-inspect.workspace = true
+cad-io.workspace = true
+cad-automation.workspace = true
+cad-text.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+env_logger.workspace = true
+egui = { workspace = true, features = ["serde"] }
+eframe = { workspace = true, features = ["wgpu"] }
+egui_tiles.workspace = true
+rfd = { workspace = true, features = ["xdg-portal"] }
+bytemuck.workspace = true
+directories.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Only used to pick the windowing backend (Wayland/X11) at startup.
+winit = { version = "0.30", default-features = false, features = ["x11", "wayland"] }

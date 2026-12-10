@@ -1,0 +1,17 @@
+[package]
+name = "cad-io"
+description = "File import/export (STL, OBJ, 3MF, STEP, glTF, DXF) for CADforALL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+cad-geom.workspace = true
+cad-mesh.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+quick-xml.workspace = true
+spade.workspace = true

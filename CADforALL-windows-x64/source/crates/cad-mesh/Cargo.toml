@@ -1,0 +1,13 @@
+[package]
+name = "cad-mesh"
+description = "Triangle meshes, robust mesh booleans and mesh queries for CADforALL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+spade.workspace = true
+robust.workspace = true

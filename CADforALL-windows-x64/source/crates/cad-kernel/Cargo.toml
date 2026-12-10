@@ -1,0 +1,19 @@
+[package]
+name = "cad-kernel"
+description = "B-rep geometry kernel: solids, features, tessellation for CADforALL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+cad-geom.workspace = true
+cad-mesh.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+spade.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+# STEP round-trip validation (cad-io does not depend on the kernel: no cycle).
+cad-io.workspace = true

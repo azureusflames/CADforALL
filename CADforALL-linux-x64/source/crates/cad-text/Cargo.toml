@@ -1,0 +1,13 @@
+[package]
+name = "cad-text"
+description = "Font loading and glyph outlines (text to 2D curves) for CADforALL sketches"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+cad-geom.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+ttf-parser.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "cad-mech"
+description = "Mechanical elements for CADforALL: involute gears, racks, bevel/worm gears, screw threads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+cad-geom.workspace = true
+cad-mesh.workspace = true
+cad-kernel.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+cad-io.workspace = true

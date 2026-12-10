@@ -1,0 +1,12 @@
+[package]
+name = "cad-inspect"
+description = "Non-destructive model inspection for CADforALL: live section views (clipping + caps) and 3D-print checks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+cad-mesh.workspace = true
+cad-kernel.workspace = true
+serde.workspace = true

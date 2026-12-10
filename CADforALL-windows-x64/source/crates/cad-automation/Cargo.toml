@@ -1,0 +1,29 @@
+[package]
+name = "cad-automation"
+description = "JSON command protocol, headless CLI and MCP server for driving CADforALL from scripts and local AI agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "cadforall-cli"
+path = "src/bin/cadforall-cli.rs"
+
+[dependencies]
+cad-core.workspace = true
+cad-geom.workspace = true
+cad-mesh.workspace = true
+cad-kernel.workspace = true
+cad-sketch.workspace = true
+cad-expr.workspace = true
+cad-model.workspace = true
+cad-mech.workspace = true
+cad-parts.workspace = true
+cad-inspect.workspace = true
+cad-io.workspace = true
+cad-drawing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png.workspace = true
+base64.workspace = true
+directories.workspace = true

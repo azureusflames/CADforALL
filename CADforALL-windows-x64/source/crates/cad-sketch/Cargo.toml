@@ -1,0 +1,20 @@
+[package]
+name = "cad-sketch"
+description = "Constrained 2D sketcher and solver for CADforALL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cad-core.workspace = true
+cad-geom.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+nalgebra.workspace = true
+cad-text.workspace = true
+base64.workspace = true
+png.workspace = true
+zune-jpeg.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
