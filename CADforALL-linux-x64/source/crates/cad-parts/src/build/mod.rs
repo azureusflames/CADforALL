@@ -7,14 +7,26 @@
 //! * screws with a head: head bearing face at z = 0, head toward +Z, shank
 //!   toward −Z (countersunk: head top at z = 0);
 //! * set screws, dowel pins, heat-set inserts: top end at z = 0, part toward −Z;
-//! * nuts, washers, bearings: bottom face at z = 0, part toward +Z.
+//! * nuts, washers, bearings, flange / square / cap / wing nuts, hex
+//!   standoffs (stud toward −Z), shaft collars, circlips, E-clips: bottom
+//!   face at z = 0, part toward +Z;
+//! * threaded rod: top end at z = 0, rod toward −Z (like a dowel pin);
+//! * T-slot nuts: neck top at z = 0 (flush with the slot opening), nut
+//!   toward −Z inside the extrusion slot.
 
 pub mod bearings;
+pub mod collar;
+pub mod flanged;
 pub mod inserts;
 pub mod nuts;
+pub mod nuts_extra;
 pub mod pins;
+pub mod rings;
 pub mod screws;
 pub mod shapes;
+pub mod standoffs;
+pub mod thumb_plastic;
+pub mod tnuts;
 pub mod washers;
 
 use crate::catalog::{PartKind, PartSpec};
@@ -55,15 +67,31 @@ pub fn build_part(feature: u64, spec: &PartSpec) -> PResult<BuiltPart> {
         return invalid("length above 1000 mm");
     }
     let modeled = spec.thread == crate::ThreadDisplay::Modeled && spec.kind.has_thread();
+    use PartKind::*;
     let (solid, threads) = match spec.kind {
+        HexFlangeBolt => flanged::build_bolt(feature, spec, modeled)?,
+        FlangeNut => flanged::build_nut(feature, spec, modeled)?,
+        ThumbScrew => thumb_plastic::build_thumb(feature, spec, modeled)?,
+        PlasticScrewPan | PlasticScrewCountersunk => thumb_plastic::build_plastic(feature, spec, modeled)?,
+        SquareNut | SquareNutThin => nuts_extra::build_square(feature, spec, modeled)?,
+        CapNut => nuts_extra::build_cap(feature, spec, modeled)?,
+        WingNut => nuts_extra::build_wing(feature, spec, modeled)?,
+        TSlotNutHammer | TSlotNutBlock => tnuts::build(feature, spec, modeled)?,
+        StandoffMaleFemale | StandoffFemaleFemale => standoffs::build_standoff(feature, spec, modeled)?,
+        ThreadedRod => standoffs::build_rod(feature, spec, modeled)?,
+        ShaftCollar => (collar::build(feature, spec)?, Vec::new()),
+        CirclipExternal | CirclipInternal => (rings::build_circlip(feature, spec)?, Vec::new()),
+        EClip => (rings::build_eclip(feature, spec)?, Vec::new()),
         PartKind::SocketHeadCapScrew
         | PartKind::HexBolt
         | PartKind::HexScrew
         | PartKind::ButtonHeadScrew
         | PartKind::CountersunkScrew
         | PartKind::SetScrew
-        | PartKind::UncSocketHeadCapScrew => screws::build(feature, spec, modeled)?,
-        PartKind::HexNut | PartKind::NylonLockNut | PartKind::UncHexNut => nuts::build(feature, spec, modeled)?,
+        | PartKind::UncSocketHeadCapScrew
+        | UncButtonHeadScrew
+        | UncFlatHeadScrew => screws::build(feature, spec, modeled)?,
+        PartKind::HexNut | PartKind::NylonLockNut | PartKind::UncHexNut | UncNylonLockNut => nuts::build(feature, spec, modeled)?,
         PartKind::FlatWasher | PartKind::SpringWasher | PartKind::SaeFlatWasher => (washers::build(feature, spec)?, Vec::new()),
         PartKind::HeatSetInsert => inserts::build(feature, spec, modeled)?,
         PartKind::BallBearing => (bearings::build(feature, spec)?, Vec::new()),

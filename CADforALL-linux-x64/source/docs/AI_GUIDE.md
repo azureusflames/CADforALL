@@ -222,14 +222,23 @@ path?, edges?, sketches?, highlight?, section?, overlay?}` — views: `iso` (def
   (e.g. "2X ⌀6.6 THRU, ⌴ ⌀11 ↧ 6.5", "⌀6.8 ↧ 10, M8x1.25 - 6H ↧ 8"). Example: `examples/ai/plate_with_hole_patterns.json`:
   `{"cmd": "hole", "face": "top", "points": [[45, 15], [45, 45]], "type": "counterbore", "size": "M6"}`.
 
-**Standard parts and fits** (screws, nuts, washers, inserts, bearings, pins; see `examples/ai/bolted_plate.json`):
+**Standard parts and fits** (screws, nuts, washers, inserts, bearings, pins, standoffs, rod, collars, retaining rings; see `examples/ai/bolted_plate.json`):
 * `list_standard_parts {part?, size?}` — no args: categories with every part keyword and its sizes; `{part}`: sizes;
   `{part, size}`: standard `lengths` and `dimensions` (head Ø, across flats, thread length, clearance hole ISO 273,
   tap drill, insert hole Ø, bearing d/D/B …). Parts: `socket_head_cap_screw` (ISO 4762), `hex_bolt` (4014),
   `hex_screw` (4017), `button_head_screw` (7380), `countersunk_screw` (10642), `set_screw` (4026), `hex_nut` (4032),
-  `nylon_lock_nut` (7040), `flat_washer` (7089), `spring_washer` (DIN 127 B), `heat_set_insert`, `ball_bearing`
-  (608, 6000–6005, 6200–6205, 623–627, 688/689, MR…), `dowel_pin` (ISO 8734, sizes "3", "4" …), and inch
-  `unc_socket_head_cap_screw`, `unc_hex_nut`, `sae_flat_washer` (sizes "1/4-20" …). Standard numbers work too ("ISO 4762").
+  `nylon_lock_nut` (7040/DIN 985), `flat_washer` (7089), `spring_washer` (DIN 127 B), `heat_set_insert` (M2–M10), `ball_bearing`
+  (608, 6000–6005, 6200–6205, 623–627, 688/689, MR…), `dowel_pin` (ISO 8734, sizes "3", "4" …); metric sizes from M1.6.
+  More screws: `hex_flange_bolt` (ISO 4162), `thumb_screw` (DIN 464), `plastic_screw_pan` / `plastic_screw_countersunk`
+  (PT-style, sizes "2.2"–"5.0"; info gives the pilot hole). More nuts: `flange_nut` (ISO 4161), `square_nut` (DIN 557),
+  `square_nut_thin` (DIN 562), `cap_nut` (DIN 1587), `wing_nut` (DIN 315), `tslot_nut_hammer` / `tslot_nut_block`
+  (sizes "2020 M3" … "4040 M6"; z = 0 is the neck top, flush with the extrusion face, nut hangs below). Hardware:
+  `standoff_male_female` / `standoff_female_female` (M2–M4, length = hex body), `threaded_rod` (DIN 976, any length),
+  `shaft_collar` (DIN 705, size = bore "3"–"20"). Retaining rings: `circlip_external` (DIN 471, size = shaft Ø),
+  `circlip_internal` (DIN 472, size = bore Ø), `e_clip` (DIN 6799, size = groove Ø) — their `dimensions` include the
+  groove Ø / width / edge distance to cut the groove. Inch: `unc_socket_head_cap_screw`, `unc_button_head_screw`,
+  `unc_flat_head_screw` (82°), `unc_hex_nut`, `unc_nylon_lock_nut`, `sae_flat_washer` (sizes "#2-56", "1/4-20" …).
+  Screw `dimensions` also list the counterbore / countersink of the Hole feature. Standard numbers work too ("ISO 4762", "DIN 6923").
 * `insert_standard_part {part, size?, length?, thread?, detailed?, plane?|hole?, position?, offset?, rotation?, flip?, op?, assembly?, at?}` —
   a parametric **StandardPart** feature, a separate part by default (`op: "new"`). The part's *insertion frame*: z = 0
   where it meets the face, +Z out of the face — screw heads sit on the face with the shank going in (countersunk and
@@ -406,7 +415,7 @@ Cursor/Continue/Cline-style configs):
 {
   "mcpServers": {
     "cadforall": {
-      "command": "/path/to/cadforall-cli",
+      "command": "/home/you/cadproject/target/release/cadforall-cli",
       "args": ["mcp"]
     }
   }

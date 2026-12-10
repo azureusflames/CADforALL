@@ -26,7 +26,8 @@ const fn n(size: &'static str, d: f64, pitch: f64, s: f64, m: f64, h: f64) -> Nu
     NutRow { size, d, pitch, s, m, h }
 }
 
-pub const ISO4032: [NutRow; 12] = [
+pub const ISO4032: [NutRow; 13] = [
+    n("M1.6", 1.6, 0.35, 3.2, 1.3, 1.3),
     n("M2", 2.0, 0.4, 4.0, 1.6, 1.6),
     n("M2.5", 2.5, 0.45, 5.0, 2.0, 2.0),
     n("M3", 3.0, 0.5, 5.5, 2.4, 2.4),
@@ -41,7 +42,11 @@ pub const ISO4032: [NutRow; 12] = [
     n("M24", 24.0, 3.0, 36.0, 21.5, 21.5),
 ];
 
-pub const ISO7040: [NutRow; 10] = [
+/// M2 / M2.5 are below ISO 7040's range: DIN 985-style manufacturer values
+/// (McMaster / Aspen / Accu: s 4 / 5, total height 2.8 / 3.8).
+pub const ISO7040: [NutRow; 12] = [
+    n("M2", 2.0, 0.4, 4.0, 1.6, 2.8),
+    n("M2.5", 2.5, 0.45, 5.0, 2.0, 3.8),
     n("M3", 3.0, 0.5, 5.5, 2.4, 4.5),
     n("M4", 4.0, 0.7, 7.0, 3.2, 6.0),
     n("M5", 5.0, 0.8, 8.0, 4.7, 6.8),
@@ -69,7 +74,8 @@ const fn w(size: &'static str, d1: f64, d2: f64, h: f64) -> WasherRow {
     WasherRow { size, d1, d2, h }
 }
 
-pub const ISO7089: [WasherRow; 12] = [
+pub const ISO7089: [WasherRow; 13] = [
+    w("M1.6", 1.7, 4.0, 0.3),
     w("M2", 2.2, 5.0, 0.3),
     w("M2.5", 2.7, 6.0, 0.5),
     w("M3", 3.2, 7.0, 0.5),

@@ -15,7 +15,7 @@ pub struct InfoLine {
     pub text: String,
 }
 
-fn mm(label: &str, v: f64) -> InfoLine {
+pub(crate) fn mm(label: &str, v: f64) -> InfoLine {
     InfoLine { label: label.into(), mm: Some(v), text: format!("{:.3} mm", v).replace(".000 mm", " mm") }
 }
 
@@ -24,7 +24,8 @@ pub fn part_info(spec: &PartSpec) -> PResult<Vec<InfoLine>> {
     use PartKind::*;
     let mut v = Vec::new();
     match spec.kind {
-        SocketHeadCapScrew | HexBolt | HexScrew | ButtonHeadScrew | CountersunkScrew | SetScrew | UncSocketHeadCapScrew => {
+        SocketHeadCapScrew | HexBolt | HexScrew | ButtonHeadScrew | CountersunkScrew | SetScrew | UncSocketHeadCapScrew
+        | UncButtonHeadScrew | UncFlatHeadScrew => {
             let r = screws::row(spec)?;
             v.push(mm("Thread Ø", r.d));
             v.push(mm("Pitch", r.pitch));
@@ -50,8 +51,9 @@ pub fn part_info(spec: &PartSpec) -> PResult<Vec<InfoLine>> {
                 v.push(mm("Clearance hole (ISO 273)", c));
             }
             v.push(mm("Tap drill", crate::build::shapes::tap_drill(r.d, r.pitch)));
+            crate::info_extra::hole_heads(spec.kind, r.d, &mut v);
         }
-        HexNut | NylonLockNut | UncHexNut => {
+        HexNut | NylonLockNut | UncHexNut | UncNylonLockNut => {
             let r = nuts::row(spec)?;
             v.push(mm("Thread Ø", r.d));
             v.push(mm("Across flats", r.s));
@@ -80,6 +82,7 @@ pub fn part_info(spec: &PartSpec) -> PResult<Vec<InfoLine>> {
             v.push(mm("Ø (m6)", r.d));
             v.push(mm("Chamfer", r.c));
         }
+        _ => crate::info_extra::lines(spec, &mut v)?,
     }
     Ok(v)
 }

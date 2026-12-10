@@ -22,7 +22,9 @@ const fn ins(size: &'static str, d: f64, pitch: f64, od: f64, hole: f64, l: (f64
     InsertRow { size, d, pitch, od, hole, l, boss }
 }
 
-pub const INSERTS: [InsertRow; 7] = [
+/// M10: vendor-typical large insert (e.g. Kerb Konus / Tappex style):
+/// OD 13.5, hole 12.7 — check the supplier sheet.
+pub const INSERTS: [InsertRow; 8] = [
     ins("M2", 2.0, 0.4, 3.5, 3.2, (3.0, 5.0), 5.0),
     ins("M2.5", 2.5, 0.45, 4.0, 3.7, (3.5, 6.0), 5.5),
     ins("M3", 3.0, 0.5, 4.6, 4.0, (4.0, 6.0), 6.5),
@@ -30,10 +32,11 @@ pub const INSERTS: [InsertRow; 7] = [
     ins("M5", 5.0, 0.8, 7.1, 6.4, (6.0, 10.0), 10.0),
     ins("M6", 6.0, 1.0, 8.4, 7.6, (8.0, 12.0), 11.5),
     ins("M8", 8.0, 1.25, 11.1, 10.2, (10.0, 16.0), 15.0),
+    ins("M10", 10.0, 1.5, 13.5, 12.7, (12.0, 20.0), 19.0),
 ];
 
 /// Insert lengths (mm) offered in the length list.
-pub const INSERT_LENGTHS: [f64; 10] = [3.0, 3.5, 4.0, 5.0, 5.7, 6.0, 8.0, 10.0, 12.0, 16.0];
+pub const INSERT_LENGTHS: [f64; 11] = [3.0, 3.5, 4.0, 5.0, 5.7, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0];
 
 /// Deep groove ball bearing: designation, bore d, outer Ø D, width B.
 ///
@@ -117,8 +120,8 @@ pub const ISO8734: [PinRow; 12] = [
 
 /// ISO 273 clearance hole, medium series, for a metric thread of Ø `d`.
 pub fn clearance_hole(d: f64) -> Option<f64> {
-    const T: [(f64, f64); 12] = [
-        (2.0, 2.4), (2.5, 2.9), (3.0, 3.4), (4.0, 4.5), (5.0, 5.5), (6.0, 6.6), (8.0, 9.0), (10.0, 11.0),
+    const T: [(f64, f64); 13] = [
+        (1.6, 1.8), (2.0, 2.4), (2.5, 2.9), (3.0, 3.4), (4.0, 4.5), (5.0, 5.5), (6.0, 6.6), (8.0, 9.0), (10.0, 11.0),
         (12.0, 13.5), (16.0, 17.5), (20.0, 22.0), (24.0, 26.0),
     ];
     T.iter().find(|(x, _)| (x - d).abs() < 1e-9).map(|t| t.1)

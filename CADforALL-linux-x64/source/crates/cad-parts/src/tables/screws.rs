@@ -39,7 +39,8 @@ const fn r(size: &'static str, d: f64, pitch: f64, head: f64, k: f64, key: f64, 
 }
 
 /// ISO 4762 socket head cap screws.
-pub const ISO4762: [ScrewRow; 11] = [
+pub const ISO4762: [ScrewRow; 12] = [
+    r("M1.6", 1.6, 0.35, 3.0, 1.6, 1.5, 0.7, 15.0, (2.5, 16.0)),
     r("M2", 2.0, 0.4, 3.8, 2.0, 1.5, 1.0, 16.0, (3.0, 20.0)),
     r("M2.5", 2.5, 0.45, 4.5, 2.5, 2.0, 1.1, 17.0, (4.0, 25.0)),
     r("M3", 3.0, 0.5, 5.5, 3.0, 2.5, 1.3, 18.0, (5.0, 30.0)),
@@ -81,7 +82,12 @@ pub const ISO4017: [ScrewRow; 10] = [
 ];
 
 /// ISO 7380-1 button head screws (fully threaded in the listed range).
-pub const ISO7380: [ScrewRow; 7] = [
+/// M2 / M2.5 are not in ISO 7380-1 (it starts at M3): manufacturer values
+/// (Westfield Fasteners / Accu data sheets: M2 d_k 3.5, k 1.3, s 1.3;
+/// M2.5 d_k 4.5, k 1.5, s 1.5).
+pub const ISO7380: [ScrewRow; 9] = [
+    r("M2", 2.0, 0.4, 3.5, 1.3, 1.3, 0.7, 0.0, (3.0, 12.0)),
+    r("M2.5", 2.5, 0.45, 4.5, 1.5, 1.5, 0.85, 0.0, (4.0, 16.0)),
     r("M3", 3.0, 0.5, 5.7, 1.65, 2.0, 1.04, 0.0, (6.0, 16.0)),
     r("M4", 4.0, 0.7, 7.6, 2.2, 2.5, 1.3, 0.0, (6.0, 20.0)),
     r("M5", 5.0, 0.8, 9.5, 2.75, 3.0, 1.56, 0.0, (8.0, 30.0)),
@@ -92,7 +98,12 @@ pub const ISO7380: [ScrewRow; 7] = [
 ];
 
 /// ISO 10642 countersunk socket screws (length includes the head).
-pub const ISO10642: [ScrewRow; 9] = [
+/// M2 / M2.5: manufacturer-typical heads (d_k ≈ 2.2 d, k = (d_k − d)/2,
+/// s 1.3 / 1.5; suppliers list d_k 4.1–4.7 / 5.5–5.9), kept below the
+/// ISO 15065 countersink Ø 4.6 / 5.7 of the Hole feature.
+pub const ISO10642: [ScrewRow; 11] = [
+    r("M2", 2.0, 0.4, 4.4, 1.2, 1.3, 0.7, 16.0, (4.0, 20.0)),
+    r("M2.5", 2.5, 0.45, 5.5, 1.5, 1.5, 0.85, 17.0, (5.0, 25.0)),
     r("M3", 3.0, 0.5, 6.72, 1.86, 2.0, 1.1, 18.0, (8.0, 30.0)),
     r("M4", 4.0, 0.7, 8.96, 2.48, 2.5, 1.5, 20.0, (8.0, 40.0)),
     r("M5", 5.0, 0.8, 11.2, 3.1, 3.0, 1.9, 22.0, (8.0, 50.0)),
@@ -105,7 +116,11 @@ pub const ISO10642: [ScrewRow; 9] = [
 ];
 
 /// ISO 4026 set screws, flat point (`head` = point Ø d_p).
-pub const ISO4026: [ScrewRow; 7] = [
+/// M1.6–M2.5 rows: DIN 913 / ISO 4026 d_p max, s, t min.
+pub const ISO4026: [ScrewRow; 10] = [
+    r("M1.6", 1.6, 0.35, 0.8, 0.0, 0.7, 0.7, 0.0, (2.0, 8.0)),
+    r("M2", 2.0, 0.4, 1.0, 0.0, 0.9, 0.8, 0.0, (2.0, 10.0)),
+    r("M2.5", 2.5, 0.45, 1.5, 0.0, 1.3, 1.2, 0.0, (2.5, 12.0)),
     r("M3", 3.0, 0.5, 2.0, 0.0, 1.5, 1.5, 0.0, (3.0, 16.0)),
     r("M4", 4.0, 0.7, 2.5, 0.0, 2.0, 2.0, 0.0, (4.0, 20.0)),
     r("M5", 5.0, 0.8, 3.5, 0.0, 2.5, 2.0, 0.0, (5.0, 25.0)),

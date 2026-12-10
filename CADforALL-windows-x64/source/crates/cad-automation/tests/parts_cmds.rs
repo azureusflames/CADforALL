@@ -30,7 +30,9 @@ fn bolted_plate_example() {
 fn catalog_queries() {
     let mut a = Automation::default();
     let all = ok(&mut a, json!({"cmd": "list_standard_parts"}));
-    assert_eq!(all["categories"].as_array().unwrap().len(), 7);
+    assert_eq!(all["categories"].as_array().unwrap().len(), 9);
+    let rings = ok(&mut a, json!({"cmd": "list_standard_parts", "part": "DIN 471", "size": "20"}));
+    assert!(rings["dimensions"].as_array().unwrap().iter().any(|d| d["label"] == "Groove Ø" && f(&d["value"]) == 19.0));
     let sizes = ok(&mut a, json!({"cmd": "list_standard_parts", "part": "ISO 4032"}));
     assert!(sizes["sizes"].as_array().unwrap().iter().any(|s| s == "M8"));
     let m6 = ok(&mut a, json!({"cmd": "list_standard_parts", "part": "socket_head_cap_screw", "size": "M6"}));

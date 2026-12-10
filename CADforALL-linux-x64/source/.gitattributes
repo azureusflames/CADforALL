@@ -8,3 +8,6 @@
 *.stl binary
 *.3mf binary
 *.glb binary
+
+# Distribution packages: keep bytes exactly as built
+release/** -text

@@ -1,9 +1,13 @@
 //! Dimension tables of every part kind and the size/length lookups.
 
+pub mod extra_index;
+pub mod hardware;
 pub mod imperial;
 pub mod misc;
+pub mod nuts_extra;
 pub mod nuts_washers;
 pub mod screws;
+pub mod screws_extra;
 
 use crate::catalog::{LengthOption, PartKind};
 use imperial::{IN, INCH_LENGTHS, SAE_WASHERS, UNC_NUTS, UNC_SHCS};
@@ -45,7 +49,7 @@ pub fn sizes(kind: PartKind) -> Vec<&'static str> {
         PartKind::UncSocketHeadCapScrew => UNC_SHCS.iter().map(|r| r.size).collect(),
         PartKind::UncHexNut => UNC_NUTS.iter().map(|r| r.size).collect(),
         PartKind::SaeFlatWasher => SAE_WASHERS.iter().map(|r| r.size).collect(),
-        _ => Vec::new(),
+        _ => extra_index::sizes(kind),
     }
 }
 
@@ -66,11 +70,11 @@ pub fn nominal_diameter(kind: PartKind, size: &str) -> Option<f64> {
         PartKind::UncSocketHeadCapScrew => UNC_SHCS.iter().find(|r| eq(r.size)).map(|r| r.d * IN),
         PartKind::UncHexNut => UNC_NUTS.iter().find(|r| eq(r.size)).map(|r| r.d * IN),
         PartKind::SaeFlatWasher => SAE_WASHERS.iter().find(|r| eq(r.size)).map(|r| r.id * IN),
-        _ => None,
+        _ => extra_index::nominal_diameter(kind, size),
     }
 }
 
-fn metric_options(range: (f64, f64), list: &[f64]) -> Vec<LengthOption> {
+pub(crate) fn metric_options(range: (f64, f64), list: &[f64]) -> Vec<LengthOption> {
     list.iter()
         .copied()
         .filter(|l| *l >= range.0 - 1e-9 && *l <= range.1 + 1e-9)
@@ -92,16 +96,19 @@ pub fn lengths(kind: PartKind, size: &str) -> Vec<LengthOption> {
         PartKind::UncSocketHeadCapScrew => UNC_SHCS
             .iter()
             .find(|r| eq(r.size))
-            .map(|r| {
-                INCH_LENGTHS
-                    .iter()
-                    .filter(|l| **l >= r.l.0 - 1e-9 && **l <= r.l.1 + 1e-9)
-                    .map(|l| LengthOption { mm: l * IN, label: format!("{} in", imperial::fraction(*l)) })
-                    .collect()
-            })
+            .map(|r| inch_options(r.l))
             .unwrap_or_default(),
-        _ => Vec::new(),
+        _ => extra_index::lengths(kind, size),
     }
+}
+
+/// Standard inch lengths within `range` (inches).
+pub(crate) fn inch_options(range: (f64, f64)) -> Vec<LengthOption> {
+    INCH_LENGTHS
+        .iter()
+        .filter(|l| **l >= range.0 - 1e-9 && **l <= range.1 + 1e-9)
+        .map(|l| LengthOption { mm: l * IN, label: format!("{} in", imperial::fraction(*l)) })
+        .collect()
 }
 
 /// Inch fraction label of a length in mm ("3/4").

@@ -1,12 +1,12 @@
 //! Screws and bolts: socket head (ISO 4762 / ASME B18.3), hex head
 //! (ISO 4014 / 4017), button head (ISO 7380), countersunk (ISO 10642), set
-//! screws (ISO 4026).
+//! screws (ISO 4026), inch button / flat heads (ASME B18.3).
 
 use super::shapes::{self, chamfered_hex, cut_socket, external_thread, root_diameter, Profile};
 use super::{unknown_size, ThreadMark};
 use crate::catalog::{PartKind, PartSpec};
 use crate::error::{invalid, PResult};
-use crate::tables::imperial::{IN, UNC_SHCS};
+use crate::tables::imperial::{UncHeadRow, IN, UNC_BUTTON, UNC_FLAT, UNC_SHCS};
 use crate::tables::screws::{find, hex_bolt_b, threaded_length, ScrewRow};
 use crate::tables::screw_table;
 use cad_core::DVec3;
@@ -28,6 +28,24 @@ pub fn row(spec: &PartSpec) -> PResult<ScrewRow> {
             l: (u.l.0 * IN, u.l.1 * IN),
         });
     }
+    let inch_head = |t: &[UncHeadRow], full: bool| {
+        t.iter().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map(|u| ScrewRow {
+            size: u.size,
+            d: u.d * IN,
+            pitch: IN / u.tpi,
+            head: u.head * IN,
+            k: u.k * IN,
+            key: u.key * IN,
+            t: u.t * IN,
+            b: if full { 0.0 } else { (2.0 * u.d + 0.5) * IN },
+            l: (u.l.0 * IN, u.l.1 * IN),
+        })
+    };
+    match spec.kind {
+        PartKind::UncButtonHeadScrew => return inch_head(&UNC_BUTTON, true).map_or_else(|| unknown_size(spec), Ok),
+        PartKind::UncFlatHeadScrew => return inch_head(&UNC_FLAT, false).map_or_else(|| unknown_size(spec), Ok),
+        _ => {}
+    }
     let table = screw_table(spec.kind).expect("screw kind");
     find(table, &spec.size).map_or_else(|| unknown_size(spec), Ok)
 }
@@ -36,12 +54,12 @@ pub fn row(spec: &PartSpec) -> PResult<ScrewRow> {
 pub fn thread_length(spec: &PartSpec, r: &ScrewRow) -> f64 {
     let l = spec.length;
     let shank = match spec.kind {
-        PartKind::CountersunkScrew => l - r.k,
+        PartKind::CountersunkScrew | PartKind::UncFlatHeadScrew => l - r.k,
         _ => l,
     };
     let b = match spec.kind {
         PartKind::HexBolt => hex_bolt_b(r.d, l),
-        PartKind::HexScrew | PartKind::ButtonHeadScrew | PartKind::SetScrew => 0.0,
+        PartKind::HexScrew | PartKind::ButtonHeadScrew | PartKind::SetScrew | PartKind::UncButtonHeadScrew => 0.0,
         _ => r.b,
     };
     threaded_length(b, r.d, shank).min(shank)
@@ -56,7 +74,8 @@ pub fn build(feature: u64, spec: &PartSpec, modeled: bool) -> PResult<(Solid, Ve
     // Every screw's tip is at z = −l (the length is measured from the head
     // bearing face, or from the top for countersunk and set screws).
     let z_tip = -l;
-    if spec.kind == PartKind::CountersunkScrew && l <= r.k + tip_c {
+    let csk = matches!(spec.kind, PartKind::CountersunkScrew | PartKind::UncFlatHeadScrew);
+    if csk && l <= r.k + tip_c {
         return invalid(format!("length must exceed the head height {:.2} mm", r.k));
     }
     if l <= 2.0 * tip_c {
@@ -65,14 +84,14 @@ pub fn build(feature: u64, spec: &PartSpec, modeled: bool) -> PResult<(Solid, Ve
     let mut solid = match spec.kind {
         PartKind::SocketHeadCapScrew | PartKind::UncSocketHeadCapScrew => socket_head(feature, &r, l, tip_c)?,
         PartKind::HexBolt | PartKind::HexScrew => hex_head(feature, &r, l, tip_c)?,
-        PartKind::ButtonHeadScrew => button_head(feature, &r, l, tip_c)?,
-        PartKind::CountersunkScrew => countersunk(feature, &r, l, tip_c)?,
+        PartKind::ButtonHeadScrew | PartKind::UncButtonHeadScrew => button_head(feature, &r, l, tip_c)?,
+        PartKind::CountersunkScrew | PartKind::UncFlatHeadScrew => countersunk(feature, &r, l, tip_c)?,
         _ => set_screw(feature, &r, l, rr)?,
     };
     let lt = thread_length(spec, &r);
     if modeled {
         // Stop a little short of the head so the tool never touches it.
-        let lt_eff = lt.min(l - if spec.kind == PartKind::CountersunkScrew { r.k } else { 0.0 } - 0.3 * r.pitch);
+        let lt_eff = lt.min(l - if csk { r.k } else { 0.0 } - 0.3 * r.pitch);
         let full_to_top = spec.kind == PartKind::SetScrew;
         let lt_eff = if full_to_top { l + 0.5 * r.pitch } else { lt_eff };
         solid = external_thread(feature, &solid, d, r.pitch, z_tip, lt_eff, !full_to_top)?;
@@ -96,7 +115,7 @@ pub fn thread_label(spec: &PartSpec, r: &ScrewRow) -> String {
 
 /// Shank profile from the tip (z = −l) up to `z1`, continuing into the head
 /// outline given by `head` (points after the shank top, ending on the axis).
-fn shank(l: f64, d: f64, tip_c: f64, z1: f64) -> Profile {
+pub(crate) fn shank(l: f64, d: f64, tip_c: f64, z1: f64) -> Profile {
     Profile::start(0.0, -l).line(d / 2.0 - tip_c, -l).line(d / 2.0, -l + tip_c).line(d / 2.0, z1)
 }
 

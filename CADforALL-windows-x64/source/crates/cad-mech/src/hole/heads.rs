@@ -93,9 +93,10 @@ const SOCKET_METRIC: [(f64, f64, f64); 19] = [
     (30.0, 50.0, 32.0),
 ];
 
-/// ISO 7380: (d, head Ø dk, head height k).
-const BUTTON_METRIC: [(f64, f64, f64); 8] =
-    [(3.0, 5.7, 1.65), (4.0, 7.6, 2.2), (5.0, 9.5, 2.75), (6.0, 10.5, 3.3), (8.0, 14.0, 4.4), (10.0, 17.5, 5.5), (12.0, 21.0, 6.6), (16.0, 28.0, 8.8)];
+/// ISO 7380: (d, head Ø dk, head height k). M2 / M2.5 are manufacturer
+/// sizes (not in ISO 7380-1), as in cad-parts' table.
+const BUTTON_METRIC: [(f64, f64, f64); 10] =
+    [(2.0, 3.5, 1.3), (2.5, 4.5, 1.5), (3.0, 5.7, 1.65), (4.0, 7.6, 2.2), (5.0, 9.5, 2.75), (6.0, 10.5, 3.3), (8.0, 14.0, 4.4), (10.0, 17.5, 5.5), (12.0, 21.0, 6.6), (16.0, 28.0, 8.8)];
 
 /// ISO 1207: (d, counterbore Ø (DIN 974-1), head height k).
 const CHEESE_METRIC: [(f64, f64, f64); 9] =

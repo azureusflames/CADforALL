@@ -27,6 +27,11 @@ pub mod tags {
     pub const THREAD: u64 = 10_000;
     /// Balls of a bearing (index + ball number).
     pub const BALL: u64 = 1_000;
+    /// Extra pieces of the hardware-expansion parts (flanges, wings,
+    /// T-nut plan cuts, ring holes, radial holes).
+    pub const EXTRA: u64 = 700;
+    /// Plain (tap-drill) holes.
+    pub const HOLE: u64 = 600;
 }
 
 /// 2D path in the (r, z) half plane, closed automatically.
@@ -147,7 +152,14 @@ pub fn chamfered_hex(feature: u64, s: f64, z0: f64, z1: f64, bottom: bool, top: 
 /// Cut a modeled external thread (ISO 60°) into a shank of major Ø `d`
 /// along +Z from `z0` over `length`; the start (z0) is the free tip.
 pub fn external_thread(feature: u64, body: &Solid, d: f64, pitch: f64, z0: f64, length: f64, runout_end: bool) -> PResult<Solid> {
-    let geometry = ThreadGeometry::new(ThreadForm::Iso60, pitch, false)?;
+    external_thread_form(feature, body, ThreadForm::Iso60, d, pitch, z0, length, runout_end)
+}
+
+/// [`external_thread`] with any thread form (e.g. the 30° flank of
+/// screws for plastics).
+#[allow(clippy::too_many_arguments)]
+pub fn external_thread_form(feature: u64, body: &Solid, form: ThreadForm, d: f64, pitch: f64, z0: f64, length: f64, runout_end: bool) -> PResult<Solid> {
+    let geometry = ThreadGeometry::new(form, pitch, false)?;
     let runout = if runout_end { 1.5 * pitch } else { 0.0 };
     let tool = ThreadTool {
         internal: false,
@@ -193,4 +205,36 @@ pub fn tap_drill(d: f64, pitch: f64) -> f64 {
 /// Root Ø of the external ISO thread (d3 = d − 1.2269 P).
 pub fn root_diameter(d: f64, pitch: f64) -> f64 {
     d - 1.226869 * pitch
+}
+
+/// Closed polygon region (CCW fixed automatically) in plane coordinates.
+pub fn polygon(pts: &[(f64, f64)]) -> Region2 {
+    let mut p = Profile::start(pts[0].0, pts[0].1);
+    for q in &pts[1..] {
+        p = p.line(q.0, q.1);
+    }
+    p.region()
+}
+
+/// Full circle region.
+pub fn circle(cx: f64, cy: f64, r: f64) -> Region2 {
+    let seg = Segment2 { curve: Curve2::Circle { center: DVec2::new(cx, cy), radius: r }, source: 1 };
+    Region2 { outer: Loop2 { segments: vec![seg] }, holes: vec![] }
+}
+
+/// Extrude regions of `plane` between distances `a` < `b` along its
+/// normal, tagged in `base`.
+pub fn extrude_on(feature: u64, plane: &Plane, regions: &[Region2], a: f64, b: f64, base: u64) -> PResult<Solid> {
+    let x = cad_kernel::extrude(feature, plane, regions, plane.normal, a, b, 0.0)?;
+    Ok(retag(&x, feature, base))
+}
+
+/// Subtract a plain axial hole of radius `r` from z0 to z1 (ends beyond
+/// the faces for a through hole); `point` adds a 118° drill point at z1
+/// (only when z1 > z0).
+pub fn axial_hole(feature: u64, body: &Solid, r: f64, z0: f64, z1: f64, point: bool) -> PResult<Solid> {
+    let tip = if point { r / (59f64.to_radians().tan()) } else { 0.0 };
+    let p = Profile::start(0.0, z0).line(r, z0).line(r, z1).line(0.0, z1 + tip);
+    let tool = retag(&revolve(feature, p)?, feature, tags::HOLE);
+    Ok(cad_kernel::boolean(body, &tool, BoolOp::Difference)?)
 }

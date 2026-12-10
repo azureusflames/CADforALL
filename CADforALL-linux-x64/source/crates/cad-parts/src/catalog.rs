@@ -12,12 +12,25 @@ pub enum Category {
     Inserts,
     Bearings,
     Pins,
+    /// Hex standoffs, threaded rod, shaft collars.
+    Hardware,
+    /// Circlips and E-clips.
+    RetainingRings,
     Imperial,
 }
 
 impl Category {
-    pub const ALL: [Category; 7] =
-        [Category::Screws, Category::Nuts, Category::Washers, Category::Inserts, Category::Bearings, Category::Pins, Category::Imperial];
+    pub const ALL: [Category; 9] = [
+        Category::Screws,
+        Category::Nuts,
+        Category::Washers,
+        Category::Inserts,
+        Category::Bearings,
+        Category::Pins,
+        Category::Hardware,
+        Category::RetainingRings,
+        Category::Imperial,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Category::Screws => "Screws & bolts",
@@ -26,6 +39,8 @@ impl Category {
             Category::Inserts => "Heat-set inserts",
             Category::Bearings => "Ball bearings",
             Category::Pins => "Dowel pins",
+            Category::Hardware => "Standoffs, rods & collars",
+            Category::RetainingRings => "Retaining rings",
             Category::Imperial => "Imperial (inch)",
         }
     }
@@ -71,38 +86,104 @@ pub enum PartKind {
     UncHexNut,
     /// ASME B18.22.1 (SAE) flat washer.
     SaeFlatWasher,
+    /// ISO 4162 hexagon flange bolt.
+    HexFlangeBolt,
+    /// DIN 464 knurled thumb screw (high type).
+    ThumbScrew,
+    /// Self-tapping screw for plastics, pan head (PT / Plastite style).
+    PlasticScrewPan,
+    /// Self-tapping screw for plastics, 90° countersunk head.
+    PlasticScrewCountersunk,
+    /// DIN 557 square nut.
+    SquareNut,
+    /// DIN 562 thin square nut.
+    SquareNutThin,
+    /// ISO 4161 hexagon flange nut.
+    FlangeNut,
+    /// T-slot nut for aluminium extrusion, hammer head (drop-in, rotates in).
+    TSlotNutHammer,
+    /// T-slot nut for aluminium extrusion, block (slide-in / roll-in).
+    TSlotNutBlock,
+    /// DIN 315 wing nut.
+    WingNut,
+    /// DIN 1587 domed cap (acorn) nut.
+    CapNut,
+    /// Hex standoff, male–female (brass PCB spacer).
+    StandoffMaleFemale,
+    /// Hex standoff, female–female.
+    StandoffFemaleFemale,
+    /// DIN 976 threaded rod.
+    ThreadedRod,
+    /// DIN 705 set-screw shaft collar.
+    ShaftCollar,
+    /// DIN 471 external circlip (for shafts).
+    CirclipExternal,
+    /// DIN 472 internal circlip (for bores).
+    CirclipInternal,
+    /// DIN 6799 E-clip (retaining washer).
+    EClip,
+    /// ASME B18.3 UNC button head socket cap screw.
+    UncButtonHeadScrew,
+    /// ASME B18.3 UNC flat (82°) countersunk socket head cap screw.
+    UncFlatHeadScrew,
+    /// UNC nylon insert lock nut.
+    UncNylonLockNut,
 }
 
 impl PartKind {
-    pub const ALL: [PartKind; 16] = [
+    pub const ALL: [PartKind; 37] = [
         PartKind::SocketHeadCapScrew,
         PartKind::HexBolt,
         PartKind::HexScrew,
+        PartKind::HexFlangeBolt,
         PartKind::ButtonHeadScrew,
         PartKind::CountersunkScrew,
         PartKind::SetScrew,
+        PartKind::ThumbScrew,
+        PartKind::PlasticScrewPan,
+        PartKind::PlasticScrewCountersunk,
         PartKind::HexNut,
         PartKind::NylonLockNut,
+        PartKind::FlangeNut,
+        PartKind::SquareNut,
+        PartKind::SquareNutThin,
+        PartKind::CapNut,
+        PartKind::WingNut,
+        PartKind::TSlotNutHammer,
+        PartKind::TSlotNutBlock,
         PartKind::FlatWasher,
         PartKind::SpringWasher,
         PartKind::HeatSetInsert,
         PartKind::BallBearing,
         PartKind::DowelPin,
+        PartKind::StandoffMaleFemale,
+        PartKind::StandoffFemaleFemale,
+        PartKind::ThreadedRod,
+        PartKind::ShaftCollar,
+        PartKind::CirclipExternal,
+        PartKind::CirclipInternal,
+        PartKind::EClip,
         PartKind::UncSocketHeadCapScrew,
+        PartKind::UncButtonHeadScrew,
+        PartKind::UncFlatHeadScrew,
         PartKind::UncHexNut,
+        PartKind::UncNylonLockNut,
         PartKind::SaeFlatWasher,
     ];
 
     pub fn category(self) -> Category {
         use PartKind::*;
         match self {
-            SocketHeadCapScrew | HexBolt | HexScrew | ButtonHeadScrew | CountersunkScrew | SetScrew => Category::Screws,
-            HexNut | NylonLockNut => Category::Nuts,
+            SocketHeadCapScrew | HexBolt | HexScrew | ButtonHeadScrew | CountersunkScrew | SetScrew | HexFlangeBolt | ThumbScrew
+            | PlasticScrewPan | PlasticScrewCountersunk => Category::Screws,
+            HexNut | NylonLockNut | SquareNut | SquareNutThin | FlangeNut | TSlotNutHammer | TSlotNutBlock | WingNut | CapNut => Category::Nuts,
             FlatWasher | SpringWasher => Category::Washers,
             HeatSetInsert => Category::Inserts,
             BallBearing => Category::Bearings,
             DowelPin => Category::Pins,
-            UncSocketHeadCapScrew | UncHexNut | SaeFlatWasher => Category::Imperial,
+            StandoffMaleFemale | StandoffFemaleFemale | ThreadedRod | ShaftCollar => Category::Hardware,
+            CirclipExternal | CirclipInternal | EClip => Category::RetainingRings,
+            UncSocketHeadCapScrew | UncHexNut | SaeFlatWasher | UncButtonHeadScrew | UncFlatHeadScrew | UncNylonLockNut => Category::Imperial,
         }
     }
 
@@ -126,6 +207,27 @@ impl PartKind {
             UncSocketHeadCapScrew => "UNC socket head cap screw (ASME B18.3)",
             UncHexNut => "UNC hex nut (ASME B18.2.2)",
             SaeFlatWasher => "SAE flat washer (ASME B18.22.1)",
+            HexFlangeBolt => "Hex flange bolt (ISO 4162)",
+            ThumbScrew => "Knurled thumb screw (DIN 464)",
+            PlasticScrewPan => "Screw for plastics, pan head (PT-style)",
+            PlasticScrewCountersunk => "Screw for plastics, countersunk (PT-style)",
+            SquareNut => "Square nut (DIN 557)",
+            SquareNutThin => "Square nut, thin (DIN 562)",
+            FlangeNut => "Hex flange nut (ISO 4161)",
+            TSlotNutHammer => "T-slot nut, hammer head / drop-in",
+            TSlotNutBlock => "T-slot nut, block / slide-in",
+            WingNut => "Wing nut (DIN 315)",
+            CapNut => "Domed cap nut (DIN 1587)",
+            StandoffMaleFemale => "Hex standoff, male-female",
+            StandoffFemaleFemale => "Hex standoff, female-female",
+            ThreadedRod => "Threaded rod (DIN 976)",
+            ShaftCollar => "Shaft collar, set screw (DIN 705)",
+            CirclipExternal => "External circlip (DIN 471)",
+            CirclipInternal => "Internal circlip (DIN 472)",
+            EClip => "E-clip (DIN 6799)",
+            UncButtonHeadScrew => "UNC button head screw (ASME B18.3)",
+            UncFlatHeadScrew => "UNC flat head screw 82° (ASME B18.3)",
+            UncNylonLockNut => "UNC nylon lock nut",
         }
     }
 
@@ -149,6 +251,27 @@ impl PartKind {
             UncSocketHeadCapScrew => "SHCS",
             UncHexNut => "Hex nut",
             SaeFlatWasher => "SAE washer",
+            HexFlangeBolt => "ISO 4162",
+            ThumbScrew => "DIN 464",
+            PlasticScrewPan => "PT pan",
+            PlasticScrewCountersunk => "PT csk",
+            SquareNut => "DIN 557",
+            SquareNutThin => "DIN 562",
+            FlangeNut => "ISO 4161",
+            TSlotNutHammer => "T-nut hammer",
+            TSlotNutBlock => "T-nut block",
+            WingNut => "DIN 315",
+            CapNut => "DIN 1587",
+            StandoffMaleFemale => "Standoff M-F",
+            StandoffFemaleFemale => "Standoff F-F",
+            ThreadedRod => "DIN 976",
+            ShaftCollar => "Collar",
+            CirclipExternal => "DIN 471",
+            CirclipInternal => "DIN 472",
+            EClip => "DIN 6799",
+            UncButtonHeadScrew => "BHCS",
+            UncFlatHeadScrew => "FHCS",
+            UncNylonLockNut => "Nylon lock nut",
         }
     }
 
@@ -172,6 +295,27 @@ impl PartKind {
             UncSocketHeadCapScrew => "unc_socket_head_cap_screw",
             UncHexNut => "unc_hex_nut",
             SaeFlatWasher => "sae_flat_washer",
+            HexFlangeBolt => "hex_flange_bolt",
+            ThumbScrew => "thumb_screw",
+            PlasticScrewPan => "plastic_screw_pan",
+            PlasticScrewCountersunk => "plastic_screw_countersunk",
+            SquareNut => "square_nut",
+            SquareNutThin => "square_nut_thin",
+            FlangeNut => "flange_nut",
+            TSlotNutHammer => "tslot_nut_hammer",
+            TSlotNutBlock => "tslot_nut_block",
+            WingNut => "wing_nut",
+            CapNut => "cap_nut",
+            StandoffMaleFemale => "standoff_male_female",
+            StandoffFemaleFemale => "standoff_female_female",
+            ThreadedRod => "threaded_rod",
+            ShaftCollar => "shaft_collar",
+            CirclipExternal => "circlip_external",
+            CirclipInternal => "circlip_internal",
+            EClip => "e_clip",
+            UncButtonHeadScrew => "unc_button_head_screw",
+            UncFlatHeadScrew => "unc_flat_head_screw",
+            UncNylonLockNut => "unc_nylon_lock_nut",
         }
     }
 
@@ -198,6 +342,24 @@ impl PartKind {
             "insert" | "heatset" => HeatSetInsert,
             "bearing" => BallBearing,
             "8734" | "6325" | "dowel" | "pin" => DowelPin,
+            "4162" | "6921" | "1665" | "flangebolt" => HexFlangeBolt,
+            "464" | "653" | "thumbscrew" | "knurledscrew" => ThumbScrew,
+            "plastite" | "pt" | "ptscrew" | "plasticscrew" | "selftapping" => PlasticScrewPan,
+            "557" | "squarenut" => SquareNut,
+            "562" => SquareNutThin,
+            "4161" | "6923" | "1661" | "flangenut" => FlangeNut,
+            "tnut" | "tslotnut" | "hammernut" | "dropin" => TSlotNutHammer,
+            "slidein" | "rollin" | "blocknut" => TSlotNutBlock,
+            "315" | "wingnut" | "butterflynut" => WingNut,
+            "1587" | "capnut" | "acorn" | "acornnut" | "domenut" => CapNut,
+            "standoff" | "spacer" | "pcbstandoff" => StandoffMaleFemale,
+            "976" | "975" | "threadedrod" | "studding" | "rod" => ThreadedRod,
+            "705" | "collar" | "shaftcollar" => ShaftCollar,
+            "471" | "circlip" | "externalcirclip" | "snapring" => CirclipExternal,
+            "472" | "internalcirclip" => CirclipInternal,
+            "6799" | "eclip" => EClip,
+            "bhcs" => UncButtonHeadScrew,
+            "fhcs" => UncFlatHeadScrew,
             _ => return None,
         })
     }
@@ -213,8 +375,14 @@ impl PartKind {
         match self {
             BallBearing => "608",
             DowelPin => "4",
-            UncSocketHeadCapScrew | UncHexNut | SaeFlatWasher => "1/4-20",
-            SetScrew | HeatSetInsert => "M3",
+            UncSocketHeadCapScrew | UncHexNut | SaeFlatWasher | UncButtonHeadScrew | UncFlatHeadScrew | UncNylonLockNut => "1/4-20",
+            SetScrew | HeatSetInsert | StandoffMaleFemale | StandoffFemaleFemale => "M3",
+            TSlotNutHammer | TSlotNutBlock => "2020 M5",
+            PlasticScrewPan | PlasticScrewCountersunk => "3.0",
+            CirclipExternal | CirclipInternal => "10",
+            EClip => "4",
+            ShaftCollar => "8",
+            ThumbScrew => "M4",
             _ => {
                 let s = self.sizes();
                 if s.contains(&"M6") { "M6" } else { s.first().copied().unwrap_or("M6") }
@@ -225,12 +393,33 @@ impl PartKind {
     /// True if the part has a length parameter.
     pub fn has_length(self) -> bool {
         use PartKind::*;
-        matches!(self, SocketHeadCapScrew | HexBolt | HexScrew | ButtonHeadScrew | CountersunkScrew | SetScrew | HeatSetInsert | DowelPin | UncSocketHeadCapScrew)
+        matches!(
+            self,
+            SocketHeadCapScrew
+                | HexBolt
+                | HexScrew
+                | ButtonHeadScrew
+                | CountersunkScrew
+                | SetScrew
+                | HeatSetInsert
+                | DowelPin
+                | UncSocketHeadCapScrew
+                | HexFlangeBolt
+                | ThumbScrew
+                | PlasticScrewPan
+                | PlasticScrewCountersunk
+                | StandoffMaleFemale
+                | StandoffFemaleFemale
+                | ThreadedRod
+                | UncButtonHeadScrew
+                | UncFlatHeadScrew
+        )
     }
 
     /// True if the part has a screw thread (modeled / cosmetic option).
     pub fn has_thread(self) -> bool {
-        !matches!(self, PartKind::FlatWasher | PartKind::SpringWasher | PartKind::BallBearing | PartKind::DowelPin | PartKind::SaeFlatWasher)
+        use PartKind::*;
+        !matches!(self, FlatWasher | SpringWasher | BallBearing | DowelPin | SaeFlatWasher | ShaftCollar | CirclipExternal | CirclipInternal | EClip)
     }
 
     /// True for inch parts (lengths listed in inches).
@@ -251,7 +440,12 @@ impl PartKind {
         }
         // Prefer ~2.5 × the nominal diameter, a common choice.
         let d = tables::nominal_diameter(self, size).unwrap_or(5.0);
-        l.iter().min_by(|a, b| (a.mm - 2.5 * d).abs().total_cmp(&(b.mm - 2.5 * d).abs())).map(|o| o.mm)
+        let target = match self {
+            PartKind::ThreadedRod => 50.0,
+            PartKind::StandoffMaleFemale | PartKind::StandoffFemaleFemale => 10.0,
+            _ => 2.5 * d,
+        };
+        l.iter().min_by(|a, b| (a.mm - target).abs().total_cmp(&(b.mm - target).abs())).map(|o| o.mm)
     }
 }
 
