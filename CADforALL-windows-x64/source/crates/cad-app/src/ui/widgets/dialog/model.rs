@@ -170,16 +170,37 @@ impl FeatureDialog {
 
     /// Filter of the active selection field (used to restrict viewport picking).
     pub fn active_filter(&self) -> Option<Vec<SelectKind>> {
-        match &self.field(self.active_selection.as_deref()?)?.kind {
+        let f = self.field(self.active_selection.as_deref()?)?;
+        if !f.visible {
+            return None;
+        }
+        match &f.kind {
             FieldKind::Selection { filter, .. } => Some(filter.clone()),
             _ => None,
         }
     }
 
+    /// Ensure `active_selection` points to a visible selection field (or `None`).
+    pub fn sync_active_selection(&mut self) {
+        let valid = self
+            .active_selection
+            .as_deref()
+            .and_then(|k| self.field(k))
+            .is_some_and(|f| f.visible && matches!(f.kind, FieldKind::Selection { .. }));
+        if !valid {
+            self.active_selection = self
+                .fields
+                .iter()
+                .find(|f| f.visible && matches!(f.kind, FieldKind::Selection { .. }))
+                .map(|f| f.key.clone());
+        }
+    }
+
     /// Route a viewport click into the active selection field. Returns true if consumed.
     pub fn offer_pick(&mut self, r: SceneRef) -> bool {
+        self.sync_active_selection();
         let Some(key) = self.active_selection.clone() else { return false };
-        let Some(Field { kind: FieldKind::Selection { filter, items, max }, .. }) = self.field_mut(&key) else { return false };
+        let Some(Field { visible: true, kind: FieldKind::Selection { filter, items, max }, .. }) = self.field_mut(&key) else { return false };
         let ok = filter.contains(&r.kind()) || (r.kind() == SelectKind::Face && filter.contains(&SelectKind::SketchRegion));
         if !ok {
             return false;
@@ -199,6 +220,24 @@ impl FeatureDialog {
         true
     }
 
+    /// Re-evaluate every quantity field with `units` and `self.variables`.
+    pub fn reparse_quantities(&mut self, units: &UnitSettings) {
+        let vars = self.variables.clone();
+        for f in &mut self.fields {
+            if let FieldKind::Quantity { kind, expr, value, min } = &mut f.kind {
+                *value = super::quantity::parse_quantity_with(expr, *kind, units, &vars).and_then(|v| {
+                    if let Some(m) = *min
+                        && v < m
+                    {
+                        Err(format!("Must be at least {m}"))
+                    } else {
+                        Ok(v)
+                    }
+                });
+            }
+        }
+    }
+
     /// True when every quantity parses and every selection field has items.
     pub fn is_valid(&self) -> bool {
         self.fields.iter().filter(|f| f.visible).all(|f| match &f.kind {
@@ -210,7 +249,7 @@ impl FeatureDialog {
 
     /// Selection references shown highlighted while the dialog is open.
     pub fn all_selected(&self) -> Vec<SceneRef> {
-        self.fields.iter().flat_map(|f| match &f.kind {
+        self.fields.iter().filter(|f| f.visible).flat_map(|f| match &f.kind {
             FieldKind::Selection { items, .. } => items.clone(),
             _ => Vec::new(),
         }).collect()

@@ -18,7 +18,10 @@ pub const PLANE_FEATURE: u64 = 1 << 60;
 pub const REGION_BODY: u64 = 1 << 61;
 /// Scene ids of preview bodies (not pickable).
 pub const PREVIEW_BODY: u64 = 1 << 62;
-const NS_MASK: u64 = PART_TREE | FIXED_TREE | AXIS_SKETCH | PLANE_FEATURE | REGION_BODY | PREVIEW_BODY;
+/// Synthetic body id used for stored 3D coordinate selections (`BodyId(0)`)
+/// whose original body vertex is no longer present in the viewport.
+pub const STORED_POINT_BODY: u64 = 1 << 63;
+const NS_MASK: u64 = PART_TREE | FIXED_TREE | AXIS_SKETCH | PLANE_FEATURE | REGION_BODY | PREVIEW_BODY | STORED_POINT_BODY;
 
 pub const TREE_ORIGIN: u64 = FIXED_TREE;
 pub const TREE_TOP: u64 = FIXED_TREE + 1;

@@ -105,9 +105,9 @@ pub const DIN127B: [WasherRow; 10] = [
 ];
 
 pub fn find_nut(table: &[NutRow], size: &str) -> Option<NutRow> {
-    table.iter().copied().find(|r| r.size.eq_ignore_ascii_case(size.trim()))
+    super::find_row(table, size, |r| r.size)
 }
 
 pub fn find_washer(table: &[WasherRow], size: &str) -> Option<WasherRow> {
-    table.iter().copied().find(|r| r.size.eq_ignore_ascii_case(size.trim()))
+    super::find_row(table, size, |r| r.size)
 }

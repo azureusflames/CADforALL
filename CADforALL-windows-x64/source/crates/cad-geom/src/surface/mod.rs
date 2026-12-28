@@ -87,32 +87,47 @@ impl Surface {
     pub fn transformed(&self, m: &DMat4) -> Surface {
         let tp = |p: DVec3| m.transform_point3(p);
         let tv = |v: DVec3| m.transform_vector3(v);
-        let scale = tv(DVec3::X).length().max(tv(DVec3::Y).length());
         let tax = |a: &Axis| Axis::new(tp(a.origin), tv(a.dir));
         match self {
             Surface::Plane(p) => Surface::Plane(p.transformed(m)),
             Surface::Cylinder { axis, ref_dir, radius } => {
-                Surface::Cylinder { axis: tax(axis), ref_dir: tv(*ref_dir).normalize(), radius: radius * scale }
+                let (e1, _, _) = frame(axis.dir, *ref_dir);
+                let sr = tv(e1).length();
+                Surface::Cylinder { axis: tax(axis), ref_dir: tv(e1).normalize_or(e1), radius: radius * sr }
             }
-            Surface::Cone { axis, ref_dir, radius, half_angle } => Surface::Cone {
-                axis: tax(axis),
-                ref_dir: tv(*ref_dir).normalize(),
-                radius: radius * scale,
-                half_angle: *half_angle,
-            },
-            Surface::Sphere { center, dir, ref_dir, radius } => Surface::Sphere {
-                center: tp(*center),
-                dir: tv(*dir).normalize(),
-                ref_dir: tv(*ref_dir).normalize(),
-                radius: radius * scale,
-            },
-            Surface::Torus { center, dir, ref_dir, major, minor } => Surface::Torus {
-                center: tp(*center),
-                dir: tv(*dir).normalize(),
-                ref_dir: tv(*ref_dir).normalize(),
-                major: major * scale,
-                minor: minor * scale,
-            },
+            Surface::Cone { axis, ref_dir, radius, half_angle } => {
+                let (e1, _, d) = frame(axis.dir, *ref_dir);
+                let sr = tv(e1).length();
+                let sa = tv(d).length().max(1e-300);
+                Surface::Cone {
+                    axis: tax(axis),
+                    ref_dir: tv(e1).normalize_or(e1),
+                    radius: radius * sr,
+                    half_angle: (half_angle.tan() * (sr / sa)).atan(),
+                }
+            }
+            Surface::Sphere { center, dir, ref_dir, radius } => {
+                let (e1, _, d) = frame(*dir, *ref_dir);
+                let sr = tv(e1).length();
+                Surface::Sphere {
+                    center: tp(*center),
+                    dir: tv(d).normalize_or(d),
+                    ref_dir: tv(e1).normalize_or(e1),
+                    radius: radius * sr,
+                }
+            }
+            Surface::Torus { center, dir, ref_dir, major, minor } => {
+                let (e1, _, d) = frame(*dir, *ref_dir);
+                let sr = tv(e1).length();
+                let sz = tv(d).length();
+                Surface::Torus {
+                    center: tp(*center),
+                    dir: tv(d).normalize_or(d),
+                    ref_dir: tv(e1).normalize_or(e1),
+                    major: major * sr,
+                    minor: minor * (0.5 * (sr + sz)),
+                }
+            }
             Surface::Extrusion { curve, dir } => Surface::Extrusion { curve: curve.transformed(m), dir: tv(*dir) },
             Surface::Revolution { curve, axis } => Surface::Revolution { curve: curve.transformed(m), axis: tax(axis) },
             Surface::Nurbs(n) => Surface::Nurbs(n.transformed(m)),
@@ -125,13 +140,43 @@ impl Surface {
     pub fn same_geometry(&self, other: &Surface, tol: f64) -> bool {
         match (self, other) {
             (Surface::Plane(a), Surface::Plane(b)) => {
-                a.normal.cross(b.normal).length() < 1e-7 && b.signed_distance(a.origin).abs() < tol
+                a.normal.normalize_or_zero().cross(b.normal.normalize_or_zero()).length() < 1e-7
+                    && b.signed_distance(a.origin).abs() < tol
             }
             (Surface::Cylinder { axis: a, radius: ra, .. }, Surface::Cylinder { axis: b, radius: rb, .. }) => {
-                (ra - rb).abs() < tol && a.dir.cross(b.dir).length() < 1e-7 && b.distance(a.origin) < tol
+                (ra.abs() - rb.abs()).abs() < tol
+                    && a.dir.normalize_or_zero().cross(b.dir.normalize_or_zero()).length() < 1e-7
+                    && b.distance(a.origin) < tol
             }
             (Surface::Sphere { center: a, radius: ra, .. }, Surface::Sphere { center: b, radius: rb, .. }) => {
-                (ra - rb).abs() < tol && (*a - *b).length() < tol
+                (ra.abs() - rb.abs()).abs() < tol && (*a - *b).length() < tol
+            }
+            (
+                Surface::Cone { axis: a, radius: ra, half_angle: ha, .. },
+                Surface::Cone { axis: b, radius: rb, half_angle: hb, .. },
+            ) => {
+                let da = a.dir.normalize_or_zero();
+                let db = b.dir.normalize_or_zero();
+                if da.cross(db).length() >= 1e-7 || b.distance(a.origin) >= tol {
+                    return false;
+                }
+                let sign = if da.dot(db) >= 0.0 { 1.0 } else { -1.0 };
+                if (ha.abs() - hb.abs()).abs() >= 1e-7 {
+                    return false;
+                }
+                // Radius of cone `b` evaluated at `a.origin` along `b`'s axis:
+                let v = (a.origin - b.origin).dot(db);
+                let rb_at_a = rb + v * hb.tan();
+                (ra - rb_at_a).abs() < tol && (ha.tan() - sign * hb.tan()).abs() < 1e-7
+            }
+            (
+                Surface::Torus { center: ca, dir: da, major: ma, minor: na, .. },
+                Surface::Torus { center: cb, dir: db, major: mb, minor: nb, .. },
+            ) => {
+                (*ca - *cb).length() < tol
+                    && da.normalize_or_zero().cross(db.normalize_or_zero()).length() < 1e-7
+                    && (ma - mb).abs() < tol
+                    && (na.abs() - nb.abs()).abs() < tol
             }
             _ => false,
         }

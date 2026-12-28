@@ -1,6 +1,6 @@
 //! The panel window.
 
-use super::job::{Job, Results};
+use super::job::{Job, Poll, Results};
 use super::{apply, overlay, PrintPanel};
 use crate::backend::model::refmap::RefMap;
 use crate::backend::model::ModelBackend;
@@ -11,6 +11,7 @@ use cad_kernel::Solid;
 use cad_mesh::Mesh;
 use cad_model::BodyId;
 use egui::RichText;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 fn merged(bodies: &[(BodyId, Arc<Solid>)]) -> Mesh {
@@ -46,20 +47,39 @@ impl ModelBackend {
 
     /// Start / collect the background analysis and keep the overlay current.
     fn print_tick(&mut self, ctx: &egui::Context, u: &UiCtx) {
+        let bodies = self.print_bodies(u);
+        let generation = {
+            let mut h = DefaultHasher::new();
+            (self.session.generation, self.studio).hash(&mut h);
+            for (id, _, _) in &bodies {
+                id.hash(&mut h);
+            }
+            h.finish()
+        };
         let p = &mut self.print;
-        if let Some(j) = &p.job
-            && let Some(bodies) = j.poll()
-        {
-            p.next_key += 1;
-            p.results = Some(Results { generation: j.generation, settings: j.settings.clone(), bodies, key: p.next_key });
-            p.job = None;
+        if let Some(j) = &p.job {
+            match j.poll() {
+                Poll::Ready(res) => {
+                    p.next_key += 1;
+                    p.results = Some(Results { generation: j.generation, settings: j.settings.clone(), bodies: res, key: p.next_key });
+                    p.failed = None;
+                    p.job = None;
+                }
+                Poll::Disconnected => {
+                    p.failed = Some((j.generation, j.settings.clone()));
+                    p.job = None;
+                }
+                Poll::Pending => {}
+            }
         }
-        let generation = self.session.generation ^ u.selection.len() as u64;
         let fresh = |g: u64, s: &cad_inspect::print::PrintSettings| g == generation && *s == self.print.settings;
         let have = self.print.results.as_ref().is_some_and(|r| fresh(r.generation, &r.settings));
         let running = self.print.job.as_ref().is_some_and(|j| fresh(j.generation, &j.settings));
-        if !have && !running && !self.editing_live() {
-            let bodies = self.print_bodies(u);
+        let failed = self.print.failed.as_ref().is_some_and(|(g, s)| fresh(*g, s));
+        if !failed && self.print.failed.is_some() {
+            self.print.failed = None;
+        }
+        if !have && !running && !failed && !self.editing_live() {
             self.print.job = Some(Job::spawn(generation, self.print.settings.clone(), bodies));
         }
         if self.print.job.is_some() {
@@ -164,6 +184,9 @@ impl ModelBackend {
             }
             Act::Orient(up) => {
                 if self.print.rotate_part {
+                    if self.editing_live() {
+                        return;
+                    }
                     if apply::orient_parts(&mut self.session, self.studio, &bodies, up) {
                         self.print.settings.build_dir = [0.0, 0.0, 1.0];
                     }
@@ -175,6 +198,9 @@ impl ModelBackend {
                 self.print.split = None;
             }
             Act::Split => {
+                if self.editing_live() {
+                    return;
+                }
                 if let Some(plan) = self.print.split.take() {
                     let d = self.print.dowels.then(|| self.print.dowel.def());
                     apply::split_for_bed(&mut self.session, self.studio, bodies.iter().map(|b| b.0).collect(), &plan, d);
@@ -241,8 +267,13 @@ fn settings_ui(ui: &mut egui::Ui, p: &mut PrintPanel, face_up: Option<DVec3>) {
 }
 
 fn summary_ui(ui: &mut egui::Ui, p: &PrintPanel) {
+    if p.failed.is_some() && p.job.is_none() {
+        ui.label(RichText::new("Print analysis failed unexpectedly.").color(egui::Color32::from_rgb(220, 70, 70)));
+    }
     let Some(r) = &p.results else {
-        ui.label("Analyzing…");
+        if p.failed.is_none() {
+            ui.label("Analyzing…");
+        }
         return;
     };
     if p.job.is_some() {

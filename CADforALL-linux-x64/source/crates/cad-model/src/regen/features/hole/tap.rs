@@ -29,6 +29,9 @@ pub enum TapOutput {
 /// Thread tool (modeled) or cosmetic thread for hole `index`.
 pub fn tap(feature: FeatureId, index: usize, dims: &HoleDims, site: &HoleSite, run: &TapRun, mode: ThreadMode, body: Option<BodyId>) -> RResult<TapOutput> {
     let t = dims.thread.as_ref().ok_or_else(|| RegenError::Invalid("tapped hole needs a thread size".into()))?;
+    if !run.length.is_finite() || run.length <= 1e-6 {
+        return Err(RegenError::Invalid("tapped hole thread length must be positive".into()));
+    }
     let pitch = t.pitch;
     let origin = site.origin + site.dir * run.start;
     let label = format!("{} - {:.2} mm", thread_designation(dims).unwrap_or_else(|| t.name.clone()), run.length);
@@ -47,6 +50,7 @@ pub fn tap(feature: FeatureId, index: usize, dims: &HoleDims, site: &HoleSite, r
         }));
     }
     let geometry = ThreadGeometry::new(ThreadForm::Iso60, pitch, true).map_err(|e| RegenError::Invalid(e.to_string()))?;
+    let end_runout = if run.reaches_exit { 0.0 } else { (1.5 * pitch).min(0.85 * run.length) };
     let tool = ThreadTool {
         internal: true,
         // The groove is measured from the basic minor Ø (major comes out exact);
@@ -58,7 +62,7 @@ pub fn tap(feature: FeatureId, index: usize, dims: &HoleDims, site: &HoleSite, r
         length: run.length,
         extend: [0.5 * pitch, if run.reaches_exit { 0.5 * pitch } else { 0.0 }],
         chamfer: [false, false],
-        runout: [0.0, if run.reaches_exit { 0.0 } else { 1.5 * pitch }],
+        runout: [0.0, end_runout],
     };
     let local = build_thread_tool(feature.0, &tool).map_err(|e| RegenError::Invalid(e.to_string()))?;
     let local = local.retagged(|f| FaceTag { index: face_index(index, part::THREAD | (f.index & 0x7f)), ..f });

@@ -104,6 +104,10 @@ pub(crate) fn unknown_size<T>(spec: &PartSpec) -> PResult<T> {
     invalid(format!("unknown size '{}' for {} (sizes: {})", spec.size, spec.kind.label(), spec.kind.sizes().join(", ")))
 }
 
+pub(crate) fn require_row<T: Copy>(table: &[T], spec: &PartSpec, key: impl Fn(&T) -> &str) -> PResult<T> {
+    crate::tables::find_row(table, &spec.size, key).map_or_else(|| unknown_size(spec), Ok)
+}
+
 /// Combine disjoint solids into one body without a boolean (bearing rings +
 /// balls): face tables and meshes are concatenated.
 pub(crate) fn concat(parts: &[Solid]) -> PResult<Solid> {
@@ -112,10 +116,7 @@ pub(crate) fn concat(parts: &[Solid]) -> PResult<Solid> {
     for s in parts {
         let off = defs.len() as u32;
         defs.extend(s.faces.iter().map(|f| cad_kernel::FaceDef::new(f.tag, f.surface.clone())));
-        let base = mesh.positions.len() as u32;
-        mesh.positions.extend_from_slice(&s.mesh.positions);
-        mesh.triangles.extend(s.mesh.triangles.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
-        mesh.face_ids.extend(s.mesh.face_ids.iter().map(|f| f + off));
+        mesh.append_with_face_offset(&s.mesh, off);
     }
     Ok(Solid::from_parts(defs, mesh)?)
 }

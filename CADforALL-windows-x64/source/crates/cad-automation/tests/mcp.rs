@@ -64,3 +64,17 @@ fn modern_stateless_requests() {
     assert_eq!(r[3]["error"]["code"], -32022);
     assert_eq!(r[3]["error"]["data"]["requested"], "1900-01-01");
 }
+
+#[test]
+fn invalid_jsonrpc_requests_emit_32600() {
+    let input = "[]\n42\n{\"jsonrpc\":\"2.0\",\"id\":9}\n{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":123}\n";
+    let mut out = Vec::new();
+    serve(&mut Automation::default(), input.as_bytes(), &mut out).unwrap();
+    let replies: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(replies.len(), 4, "{replies:#?}");
+    for rep in &replies {
+        assert_eq!(rep["error"]["code"], -32600, "{rep}");
+    }
+    assert_eq!(replies[2]["id"], 9);
+    assert_eq!(replies[3]["id"], 10);
+}

@@ -16,11 +16,15 @@ pub struct NurbsCurve3 {
 impl NurbsCurve3 {
     /// Polyline as a degree-1 B-spline with chord-length parametrisation.
     pub fn from_polyline(pts: &[DVec3]) -> NurbsCurve3 {
-        let mut knots = vec![0.0];
+        let control = match pts {
+            [] => vec![DVec3::ZERO, DVec3::ZERO],
+            [p] => vec![*p, *p],
+            _ => pts.to_vec(),
+        };
+        let mut knots = vec![0.0, 0.0];
         let mut acc = 0.0;
-        knots.push(0.0);
-        for i in 1..pts.len() {
-            acc += (pts[i] - pts[i - 1]).length().max(1e-12);
+        for i in 1..control.len() {
+            acc += (control[i] - control[i - 1]).length().max(1e-12);
             knots.push(acc);
         }
         knots.push(acc);
@@ -28,12 +32,17 @@ impl NurbsCurve3 {
         for k in &mut knots {
             *k /= total;
         }
-        NurbsCurve3 { degree: 1, control: pts.to_vec(), weights: vec![], knots }
+        NurbsCurve3 { degree: 1, control, weights: vec![], knots }
     }
 
     /// Clamped uniform B-spline through-control-points constructor.
-    pub fn clamped(degree: usize, control: Vec<DVec3>) -> NurbsCurve3 {
-        let degree = degree.min(control.len().saturating_sub(1)).max(1);
+    pub fn clamped(degree: usize, mut control: Vec<DVec3>) -> NurbsCurve3 {
+        if control.is_empty() {
+            control = vec![DVec3::ZERO, DVec3::ZERO];
+        } else if control.len() == 1 {
+            control.push(control[0]);
+        }
+        let degree = degree.min(control.len() - 1).max(1);
         let knots = clamped_uniform_knots(control.len(), degree);
         NurbsCurve3 { degree, control, weights: vec![], knots }
     }
@@ -94,6 +103,9 @@ impl NurbsCurve3 {
 pub(crate) fn rational_derivs(cw: &[DVec4]) -> Vec<DVec3> {
     let nd = cw.len() - 1;
     let w0 = cw[0].w;
+    if w0.abs() < 1e-300 {
+        return vec![DVec3::ZERO; nd + 1];
+    }
     let mut out: Vec<DVec3> = Vec::with_capacity(nd + 1);
     for k in 0..=nd {
         let mut v = cw[k].truncate();

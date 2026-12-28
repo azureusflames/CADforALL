@@ -34,6 +34,12 @@ pub struct TabEditors {
     style: Option<(Theme, crate::settings::units::UnitSettings)>,
 }
 
+impl TabEditors {
+    pub(crate) fn asm_has_dialog(&self, id: u64) -> bool {
+        self.asm.get(&id).is_some_and(|ed| ed.dialog.is_some())
+    }
+}
+
 /// Turns pointer state into assembly drag phases.
 #[derive(Default)]
 struct DragTracker {
@@ -129,18 +135,20 @@ impl ModelBackend {
             ed.set_style(t, u);
         }
         let (r, ev) = f(ed, &mut work, &lib);
-        if ev.contains(&AsmEvent::Changed) && work != base {
-            self.session.doc.assemblies[idx].assembly = base;
-            let w = work.clone();
-            self.session.edit("Edit assembly", |d| {
-                if let Some(a) = d.assemblies.iter_mut().find(|a| a.id.0 == id) {
-                    a.assembly = w;
+        commit_tab_edit(
+            &mut self.session,
+            &mut self.editors.asm_base,
+            id,
+            "Edit assembly",
+            ev.contains(&AsmEvent::Changed),
+            work,
+            base,
+            |doc, val| {
+                if let Some(a) = doc.assemblies.iter_mut().find(|a| a.id.0 == id) {
+                    a.assembly = val;
                 }
-            });
-            self.editors.asm_base.insert(id, work);
-        } else {
-            self.session.doc.assemblies[idx].assembly = work;
-        }
+            },
+        );
         Some((r, ev))
     }
 
@@ -154,18 +162,20 @@ impl ModelBackend {
         let ed = self.editors.drw.entry(id).or_default();
         ed.hole_callouts = callouts;
         let (r, ev) = f(ed, &mut work, &sources);
-        if ev.contains(&DrawingEvent::Changed) && work != base {
-            self.session.doc.drawings[idx].drawing = base;
-            let w = work.clone();
-            self.session.edit("Edit drawing", |d| {
-                if let Some(x) = d.drawings.iter_mut().find(|x| x.id.0 == id) {
-                    x.drawing = w;
+        commit_tab_edit(
+            &mut self.session,
+            &mut self.editors.drw_base,
+            id,
+            "Edit drawing",
+            ev.contains(&DrawingEvent::Changed),
+            work,
+            base,
+            |doc, val| {
+                if let Some(d) = doc.drawings.iter_mut().find(|d| d.id.0 == id) {
+                    d.drawing = val;
                 }
-            });
-            self.editors.drw_base.insert(id, work);
-        } else {
-            self.session.doc.drawings[idx].drawing = work;
-        }
+            },
+        );
         Some((r, ev))
     }
 
@@ -344,6 +354,27 @@ impl ModelBackend {
         }
         push_ui_events(out, u);
         true
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn commit_tab_edit<T: Clone + PartialEq>(
+    session: &mut cad_model::Session,
+    bases: &mut HashMap<u64, T>,
+    id: u64,
+    label: &'static str,
+    changed: bool,
+    work: T,
+    base: T,
+    apply: impl Fn(&mut cad_model::Document, T),
+) {
+    if changed && work != base {
+        apply(&mut session.doc, base);
+        let committed = work.clone();
+        session.edit(label, |doc| apply(doc, committed));
+        bases.insert(id, work);
+    } else {
+        apply(&mut session.doc, work);
     }
 }
 

@@ -27,7 +27,7 @@ impl Ctx<'_> {
         if self.eval_length(&a.thickness)? <= 0.0 {
             return Err(CmdError::invalid("shell thickness must be positive"));
         }
-        let def = ShellFeature { faces, body, thickness: Expr::new(a.thickness.expr()), outward: a.outward };
+        let def = ShellFeature { faces, body, thickness: a.thickness.to_expr(), outward: a.outward };
         let id = self.add_checked(FeatureKind::Shell(def), a.name, a.keep_on_error)?;
         self.feature_result(id)
     }
@@ -38,32 +38,33 @@ impl Ctx<'_> {
         if n < 2 {
             return Err(CmdError::invalid("count must be at least 2 (it includes the original)"));
         }
-        let count = Expr::new(a.count.expr());
+        let count = a.count.to_expr();
         let kind = match a.kind.trim().to_ascii_lowercase().as_str() {
             "linear" => {
                 let dir = a.direction.as_ref().ok_or_else(|| CmdError::bad("linear pattern needs \"direction\" (e.g. \"X\" or an edge)"))?;
-                let direction = self.axis_spec(dir, None)?;
+                let (direction, neg) = self.axis_spec_signed(dir, None)?;
                 let spacing = a.spacing.as_ref().ok_or_else(|| CmdError::bad("linear pattern needs \"spacing\""))?;
                 self.eval_length(spacing)?;
                 let second = match &a.second_direction {
                     Some(d2) => {
-                        let ax = self.axis_spec(d2, None)?;
+                        let (ax, neg2) = self.axis_spec_signed(d2, None)?;
                         let c2 = a.second_count.as_ref().ok_or_else(|| CmdError::bad("second_direction needs second_count"))?;
                         let s2 = a.second_spacing.as_ref().ok_or_else(|| CmdError::bad("second_direction needs second_spacing"))?;
                         self.eval_count(c2)?;
                         self.eval_length(s2)?;
-                        Some((ax, Expr::new(c2.expr()), Expr::new(s2.expr())))
+                        let s2_expr = if neg2 { format!("-({})", s2.expr()) } else { s2.expr() };
+                        Some((ax, c2.to_expr(), Expr::new(s2_expr)))
                     }
                     None => None,
                 };
-                FeatureKind::LinearPattern(LinearPatternFeature { bodies, direction, count, spacing: Expr::new(spacing.expr()), flip: a.reverse, second, merge: a.merge })
+                FeatureKind::LinearPattern(LinearPatternFeature { bodies, direction, count, spacing: spacing.to_expr(), flip: a.reverse ^ neg, second, merge: a.merge })
             }
             "circular" => {
                 let ax = a.axis.as_ref().ok_or_else(|| CmdError::bad("circular pattern needs \"axis\" (e.g. \"Z\")"))?;
-                let axis = self.axis_spec(ax, None)?;
+                let (axis, neg) = self.axis_spec_signed(ax, None)?;
                 let angle = a.angle.as_ref().map(|q| q.expr()).unwrap_or_else(|| "360 deg".into());
                 self.eval_angle(&angle.as_str().into())?;
-                FeatureKind::CircularPattern(CircularPatternFeature { bodies, axis, count, angle: Expr::new(angle), flip: a.reverse, merge: a.merge })
+                FeatureKind::CircularPattern(CircularPatternFeature { bodies, axis, count, angle: Expr::new(angle), flip: a.reverse ^ neg, merge: a.merge })
             }
             other => return Err(CmdError::bad(format!("unknown pattern type \"{other}\"")).with_hint("use \"linear\" or \"circular\"")),
         };

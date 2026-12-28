@@ -8,10 +8,10 @@ use std::collections::HashMap;
 /// Drops repeated-index triangles, then removes slivers thinner than `tol`.
 pub fn remove_degenerate(mesh: &Mesh, tol: f64) -> Mesh {
     let mut m = Mesh { positions: mesh.positions.clone(), triangles: Vec::new(), face_ids: Vec::new() };
-    for (t, &f) in mesh.triangles.iter().zip(&mesh.face_ids) {
+    for (i, t) in mesh.triangles.iter().enumerate() {
         if t[0] != t[1] && t[1] != t[2] && t[0] != t[2] {
             m.triangles.push(*t);
-            m.face_ids.push(f);
+            m.face_ids.push(mesh.face_ids.get(i).copied().unwrap_or(0));
         }
     }
     remove_slivers(&m, tol)
@@ -67,10 +67,23 @@ pub fn remove_slivers(mesh: &Mesh, tol: f64) -> Mesh {
             if d == c || dir.contains_key(&(c, d)) || dir.contains_key(&(d, c)) {
                 continue;
             }
-            let fid = m.face_ids[ui];
+            let (pa, pb, pc, pd) = (m.positions[a as usize], m.positions[b as usize], m.positions[c as usize], m.positions[d as usize]);
+            let n_u = (m.positions[u[1] as usize] - m.positions[u[0] as usize])
+                .cross(m.positions[u[2] as usize] - m.positions[u[0] as usize])
+                .normalize_or_zero();
+            let n1 = (pd - pa).cross(pc - pa);
+            let n2 = (pb - pd).cross(pc - pd);
+            if n_u.length_squared() > 0.5
+                && (n1.normalize_or_zero().dot(n_u) < 0.5 || n2.normalize_or_zero().dot(n_u) < 0.5)
+            {
+                continue;
+            }
+            let fid = m.face_ids.get(ui).copied().unwrap_or(0);
             m.triangles[ti] = [a, d, c];
             m.triangles[ui] = [d, b, c];
-            m.face_ids[ti] = fid;
+            if ti < m.face_ids.len() {
+                m.face_ids[ti] = fid;
+            }
             locked[ti] = true;
             locked[ui] = true;
             changed = true;

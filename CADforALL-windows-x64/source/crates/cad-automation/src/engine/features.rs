@@ -8,10 +8,10 @@ use crate::protocol::{CmdError, CmdResult};
 use cad_model::FeatureKind;
 use serde_json::{json, Value};
 
-const KINDS: [&str; 24] = [
+const KINDS: [&str; 26] = [
     "Sketch", "Plane", "Axis", "Extrude", "Revolve", "Sweep", "Loft", "Fillet", "Chamfer", "Shell", "Boolean", "LinearPattern",
-    "CircularPattern", "Mirror", "Transform", "Split", "DeleteBodies", "Primitive", "Import", "Gear", "Thread", "StandardPart", "Fit",
-    "FaceEdit",
+    "CircularPattern", "Mirror", "Transform", "Split", "SplitForPrint", "DeleteBodies", "Primitive", "Import", "Gear", "Thread",
+    "Hole", "StandardPart", "Fit", "FaceEdit",
 ];
 
 /// Accept `{"extrude": ...}` / `{"linear_pattern": ...}` as well as `{"Extrude": ...}`.
@@ -138,15 +138,9 @@ impl Ctx<'_> {
     pub fn move_feature(&mut self, a: MoveFeature) -> CmdResult<Value> {
         let id = self.feature_id(&a.feature)?;
         let studio = self.studio_id()?;
-        let before = self.session.doc.clone();
-        if let Err(e) = self.session.move_feature(studio, id, a.index) {
-            // The failed edit still recorded an undo step; drop it.
-            if self.session.doc.studio(studio) == before.studio(studio) {
-                self.session.undo();
-                self.session.history.redo_clear();
-            }
-            return Err(CmdError::invalid(e).with_hint("a feature must stay after the features it references"));
-        }
+        self.session
+            .move_feature(studio, id, a.index)
+            .map_err(|e| CmdError::invalid(e).with_hint("a feature must stay after the features it references"))?;
         self.list_features()
     }
 

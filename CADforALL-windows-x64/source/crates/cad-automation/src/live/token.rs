@@ -50,17 +50,24 @@ pub fn token_eq(a: &str, b: &str) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Write the link file readable only by the current user (Unix: 0600).
+/// Write the link file readable only by the current user (Unix: 0600 from creation).
 pub fn write_link(path: &Path, info: &LinkInfo) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(info).unwrap_or_default())?;
+    let payload = serde_json::to_string_pretty(info).unwrap_or_default();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        f.write_all(payload.as_bytes())?;
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(&tmp, payload)?;
     }
     std::fs::rename(&tmp, path)
 }

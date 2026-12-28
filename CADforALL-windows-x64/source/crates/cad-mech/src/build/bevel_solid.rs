@@ -11,10 +11,10 @@
 //! The bore (holes) stays a straight cylinder.
 
 use super::sample::{curve_points, sample, Tol};
-use super::stack::{attach_surfaces, grid_surface, last_of, side_surface, Motion, Stack};
+use super::stack::{add_loop_sides, add_planar_cap, attach_surfaces, Motion, Stack};
 use crate::error::{invalid, MResult};
 use crate::gear::{bevel, source, GearSpec};
-use cad_core::{Axis, DVec2, DVec3, FaceTag, Plane, Role};
+use cad_core::{Axis, DVec2, DVec3, FaceTag, Role};
 use cad_geom::{Curve2, Region2, Surface};
 use cad_kernel::tess::{triangulate_polygon, ShellBuilder};
 use cad_kernel::Solid;
@@ -76,47 +76,22 @@ pub fn bevel_solid(feature: u64, s: &GearSpec, region: &Region2, tol: Tol) -> MR
         let flat: Vec<u32> = tooth[st].iter().chain(&seam[k]).copied().collect();
         tris(&mut b, &triangulate_polygon(&polys), &flat, band, front);
         let zf = if front { z_front_flat } else { z_flat };
-        let pl = Plane::new(DVec3::new(0.0, 0.0, zf), if front { DVec3::Z } else { DVec3::NEG_Z }, DVec3::X);
-        let disc = b.add_face(FaceTag::new(feature, if front { Role::EndCap } else { Role::StartCap }, 0, 0), Surface::Plane(pl));
         let mut polys = vec![xy(&b, &seam[k])];
         let mut flat: Vec<u32> = seam[k].clone();
         for h in &holes {
             polys.push(xy(&b, &h[k]));
             flat.extend(&h[k]);
         }
-        tris(&mut b, &triangulate_polygon(&polys), &flat, disc, front);
+        add_planar_cap(&mut b, feature, zf, front, &polys, &flat);
     }
     // Tooth sides (lines to the apex, or spirals) and bore walls.
     let mut deferred = HashMap::new();
+    let mut unused_exact = true;
     let none = |_: f64| 0.0;
     let fixed = Stack { feature, stations: vec![0.0, 1.0], motion: Motion::Twist(&none), moving: vec![] };
     for (li, l) in loops.iter().enumerate() {
         let ids: &Vec<Vec<u32>> = if li == 0 { &tooth } else { &holes[li - 1] };
-        let np = l.points.len();
-        let mut face_of: HashMap<usize, u32> = HashMap::new();
-        for i in 0..np {
-            let si = l.edge_segment[i];
-            let f = match face_of.get(&si) {
-                Some(f) => *f,
-                None => {
-                    let (src, sub, curve) = &l.segments[si];
-                    let tag = FaceTag::new(feature, Role::Side, *src, *sub);
-                    let exact = if li == 0 { None } else { side_surface(&fixed, curve, false) };
-                    let surf = exact.unwrap_or_else(|| {
-                        let cols: Vec<usize> = (0..np).filter(|&k| l.edge_segment[k] == si).chain([(last_of(l, si) + 1) % np]).collect();
-                        deferred.insert(tag, grid_surface(&b, ids, &cols));
-                        Surface::Faceted
-                    });
-                    let f = b.add_face(tag, surf);
-                    face_of.insert(si, f);
-                    f
-                }
-            };
-            let j = (i + 1) % np;
-            for k in 0..ids.len() - 1 {
-                b.quad(ids[k][i], ids[k][j], ids[k + 1][j], ids[k + 1][i], f);
-            }
-        }
+        add_loop_sides(&mut b, &fixed, l, ids, false, li > 0, &mut deferred, &mut unused_exact);
     }
     let mut sol = b.finish()?;
     sol.exact = false;

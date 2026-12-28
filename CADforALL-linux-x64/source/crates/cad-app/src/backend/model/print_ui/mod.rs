@@ -30,6 +30,7 @@ pub struct PrintPanel {
     pub overlay_kind: Option<OverlayKind>,
     results: Option<job::Results>,
     job: Option<job::Job>,
+    failed: Option<(u64, PrintSettings)>,
     overlay: Option<Arc<AnalysisOverlay>>,
     overlay_inputs: Option<(u64, OverlayKind)>,
     orientations: Vec<OrientationCandidate>,

@@ -75,14 +75,29 @@ impl Curve2 {
     pub fn reversed(&self) -> Curve2 {
         match self {
             Curve2::Line { a, b } => Curve2::Line { a: *b, b: *a },
-            Curve2::Arc { center, radius, start_angle, end_angle, ccw } => Curve2::Arc {
+            Curve2::Arc { center, radius, start_angle, end_angle, ccw } => {
+                let full_zero = !*ccw
+                    && start_angle.rem_euclid(std::f64::consts::TAU) < 1e-12
+                    && end_angle.rem_euclid(std::f64::consts::TAU) < 1e-12;
+                if full_zero {
+                    Curve2::Circle { center: *center, radius: *radius }
+                } else {
+                    Curve2::Arc {
+                        center: *center,
+                        radius: *radius,
+                        start_angle: *end_angle,
+                        end_angle: *start_angle,
+                        ccw: !*ccw,
+                    }
+                }
+            }
+            Curve2::Circle { center, radius } => Curve2::Arc {
                 center: *center,
                 radius: *radius,
-                start_angle: *end_angle,
-                end_angle: *start_angle,
-                ccw: !*ccw,
+                start_angle: 0.0,
+                end_angle: 0.0,
+                ccw: false,
             },
-            Curve2::Circle { .. } => self.clone(), // orientation handled by Loop2
             Curve2::Ellipse { center, major, ratio, start_angle, end_angle } => Curve2::Ellipse {
                 center: *center,
                 major: *major,
@@ -153,4 +168,23 @@ pub fn bspline_eval(degree: usize, ctrl: &[DVec2], weights: &[f64], knots: &[f64
         }
     }
     d[degree].0 / d[degree].1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_cw_arc_reverse_preserves_nonzero_seam() {
+        let c = Curve2::Arc {
+            center: DVec2::ZERO,
+            radius: 5.0,
+            start_angle: std::f64::consts::FRAC_PI_2,
+            end_angle: std::f64::consts::FRAC_PI_2,
+            ccw: false,
+        };
+        let r = c.reversed();
+        assert!((r.start() - c.end()).length() < 1e-12);
+        assert!((r.point_at(0.25) - c.point_at(0.75)).length() < 1e-12);
+    }
 }

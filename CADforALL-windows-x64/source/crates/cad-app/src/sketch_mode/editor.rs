@@ -153,6 +153,10 @@ impl SketchEditor {
         self.history.can_undo()
     }
 
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+
     /// Switch tools (cancels the current tool's pending input).
     pub fn set_tool(&mut self, kind: ToolKind) -> Vec<super::SketchEvent> {
         let mut ev = self.with_tool(|t, cx| {

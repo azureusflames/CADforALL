@@ -11,8 +11,8 @@ pub fn curve_bbox(c: &Curve2) -> (DVec2, DVec2) {
         Curve2::Arc { center, radius, .. } | Curve2::Circle { center, radius } => {
             (*center - DVec2::splat(*radius), *center + DVec2::splat(*radius))
         }
-        Curve2::Ellipse { center, major, .. } => {
-            let r = major.length();
+        Curve2::Ellipse { center, major, ratio, .. } => {
+            let r = major.length() * ratio.abs().max(1.0);
             (*center - DVec2::splat(r), *center + DVec2::splat(r))
         }
         Curve2::BSpline { control, .. } => control

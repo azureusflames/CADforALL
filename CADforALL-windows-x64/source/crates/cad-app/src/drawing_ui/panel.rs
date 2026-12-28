@@ -33,7 +33,13 @@ pub fn show(ed: &mut DrawingEditor, ui: &mut Ui, d: &mut Drawing) -> Vec<Drawing
     egui::CollapsingHeader::new("Sheet").default_open(ed.sel.is_empty()).show(ui, |ui| changed |= sheet(ui, d));
     egui::CollapsingHeader::new("Title block").default_open(false).show(ui, |ui| changed |= title_block(ui, d));
     egui::CollapsingHeader::new("Dimension style").default_open(false).show(ui, |ui| changed |= dim_style(ui, d));
-    if changed { vec![DrawingEvent::Changed] } else { Vec::new() }
+    ed.panel_dirty |= changed;
+    if ed.panel_dirty && !ui.input(|i| i.pointer.primary_down()) {
+        ed.panel_dirty = false;
+        vec![DrawingEvent::Changed]
+    } else {
+        Vec::new()
+    }
 }
 
 fn tool_options(ed: &mut DrawingEditor, ui: &mut Ui) {
@@ -87,10 +93,22 @@ fn view_props(ui: &mut Ui, d: &mut Drawing, id: cad_drawing::ViewId) -> bool {
     if independent {
         if scale_combo(ui, "Scale", &mut v.scale) {
             changed = true;
-            let (id, new) = (v.id, v.scale);
-            // Projected / section children inherit the scale.
-            for c in d.views.iter_mut().filter(|c| matches!(c.kind, cad_drawing::ViewKind::Projected { parent, .. } | cad_drawing::ViewKind::Section { parent, .. } if parent == id)) {
-                c.scale = new;
+            let (root_id, new) = (v.id, v.scale);
+            // Projected / section / auxiliary descendants inherit the scale recursively.
+            let mut queue = vec![root_id];
+            while let Some(pid) = queue.pop() {
+                for c in d.views.iter_mut() {
+                    if matches!(
+                        c.kind,
+                        cad_drawing::ViewKind::Projected { parent, .. }
+                            | cad_drawing::ViewKind::Section { parent, .. }
+                            | cad_drawing::ViewKind::Auxiliary { parent, .. }
+                            if parent == pid
+                    ) {
+                        c.scale = new;
+                        queue.push(c.id);
+                    }
+                }
             }
             ui.separator();
             return changed;

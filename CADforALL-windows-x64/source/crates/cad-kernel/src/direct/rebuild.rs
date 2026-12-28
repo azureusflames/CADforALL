@@ -20,6 +20,9 @@ pub(crate) struct Edit<'a> {
     pub topo: &'a MeshTopo,
     /// Final surface of every face (index = original face index).
     pub surfaces: Vec<Surface>,
+    /// Rigid motion applied to each face (if any), so inversion checks compare
+    /// against rotated reference normals.
+    pub face_motion: Vec<Option<cad_core::DMat4>>,
     /// New vertex positions (index = original mesh vertex).
     pub positions: Vec<DVec3>,
     /// Faces whose triangles are dropped.
@@ -43,6 +46,7 @@ impl<'a> Edit<'a> {
             s,
             topo,
             surfaces: s.faces.iter().map(|f| f.surface.clone()).collect(),
+            face_motion: vec![None; n],
             positions: s.mesh.positions.clone(),
             removed: vec![false; n],
             retri: vec![false; n],
@@ -90,7 +94,11 @@ impl<'a> Edit<'a> {
                 let n_new = (b - a).cross(c - a);
                 let [oa, ob, oc] = m.triangle(i);
                 let n_old = (ob - oa).cross(oc - oa);
-                if n_new.length() > 1e-9 * size * size && n_new.dot(n_old) < 0.0 {
+                let n_ref = match self.face_motion[f] {
+                    Some(mot) => mot.transform_vector3(n_old),
+                    None => n_old,
+                };
+                if n_new.length() > 1e-9 * size * size && n_new.dot(n_ref) < 0.0 {
                     return Err(KernelError::Failed(format!(
                         "face {} would turn inside out (distance too large for the neighbouring faces)",
                         describe(s, f)
@@ -135,7 +143,11 @@ impl<'a> Edit<'a> {
                 nold += (ob - oa).cross(oc - oa);
             }
         }
-        let refn = if nsum.length() > 1e-6 * nold.length() { nsum } else { nold };
+        let nold_rot = match self.face_motion[f] {
+            Some(mot) => mot.transform_vector3(nold),
+            None => nold,
+        };
+        let refn = if nsum.length() > 1e-6 * nold_rot.length() { nsum } else { nold_rot };
         let flip = refn.dot(pl.normal) < 0.0;
         let eps = size * 1e-9;
         let mut ids: Vec<Vec<u32>> = Vec::new();

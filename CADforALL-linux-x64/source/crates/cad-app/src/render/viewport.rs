@@ -217,7 +217,7 @@ impl Viewport3d {
         painter.add(eframe::egui_wgpu::Callback::new_paint_callback(rect, ViewportCallback { frame }));
         overlay::paint(&painter, rect, &self.camera, inp.scene, inp.highlights, inp.theme, inp.settings.viewport.show_planes);
         let hover = ui.input(|i| i.pointer.hover_pos());
-        super::section::paint_handle(&painter, &self.section_rt, &self.section, &self.camera, rect, &inp.scene.bbox(), inp.theme, hover);
+        super::section::paint_handle(&painter, &self.section_rt, &self.section, (&self.camera, rect), &inp.scene.bbox(), inp.theme, hover);
         if let Some(a) = &self.analysis {
             super::analysis_legend::paint(&painter, rect, a, inp.theme);
         }

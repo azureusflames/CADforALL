@@ -1,15 +1,15 @@
 //! ISO 8734 dowel pins (chamfered both ends; the standard's crowned end is
 //! modelled as a chamfer too).
 
+use super::require_row;
 use super::shapes::{self, Profile};
-use super::unknown_size;
 use crate::catalog::PartSpec;
 use crate::error::{invalid, PResult};
 use crate::tables::misc::{PinRow, ISO8734};
 use cad_kernel::Solid;
 
 pub fn row(spec: &PartSpec) -> PResult<PinRow> {
-    ISO8734.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&ISO8734, spec, |r| r.size)
 }
 
 /// Pin from z = 0 down to z = −l.

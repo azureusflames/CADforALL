@@ -71,7 +71,10 @@ pub fn clip_mesh(mesh: &Mesh, spec: &SectionSpec) -> Mesh {
     let mut out = Mesh::default();
     for i in 0..mesh.triangles.len() {
         let t = mesh.triangle(i);
-        let all_kept = t.iter().all(|p| !spec.removes(*p, 0.0));
+        let all_kept = match spec.mode {
+            SectionMode::KeepInside => t.iter().all(|p| !spec.removes(*p, 0.0)),
+            SectionMode::CutCorner => spec.planes.iter().any(|c| t.iter().all(|p| c.distance(*p) <= 0.0)),
+        };
         let pieces = if all_kept { vec![t] } else { clip_triangle(t, spec) };
         for p in pieces {
             let base = out.positions.len() as u32;
@@ -122,4 +125,44 @@ pub fn clip_polyline(points: &[DVec3], spec: &SectionSpec) -> Vec<Vec<DVec3>> {
         out.push(cur);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::section::spec::{ClipPlane, SectionMode, SectionSpec};
+
+    #[test]
+    fn cut_corner_clips_triangle_spanning_cutout_with_all_vertices_kept() {
+        // Cutout removes `x > 0 && y > 0` (`distance > 0` on both planes).
+        let spec = SectionSpec {
+            planes: vec![
+                ClipPlane::new(DVec3::ZERO, DVec3::X),
+                ClipPlane::new(DVec3::ZERO, DVec3::Y),
+            ],
+            mode: SectionMode::CutCorner,
+        };
+        // All 3 vertices have either x <= 0 or y <= 0, yet the hypotenuse crosses (+2.5, +2.5)!
+        let m = Mesh {
+            positions: vec![
+                DVec3::new(-5.0, -5.0, 0.0),
+                DVec3::new(10.0, -5.0, 0.0),
+                DVec3::new(-5.0, 10.0, 0.0),
+            ],
+            triangles: vec![[0, 1, 2]],
+            face_ids: vec![0],
+        };
+        let full_area = 0.5 * 15.0 * 15.0;
+        let clipped = clip_mesh(&m, &spec);
+        let kept_area: f64 = clipped
+            .triangles
+            .iter()
+            .map(|t| {
+                let (a, b, c) = (clipped.positions[t[0] as usize], clipped.positions[t[1] as usize], clipped.positions[t[2] as usize]);
+                0.5 * (b - a).cross(c - a).length()
+            })
+            .sum();
+        // Removed corner in `x > 0, y > 0` is right triangle of legs 5 x 5 -> area 12.5.
+        assert!((kept_area - (full_area - 12.5)).abs() < 1e-6, "kept_area={kept_area}");
+    }
 }

@@ -29,16 +29,10 @@ pub fn view_at(d: &Drawing, cache: &GeometryCache, p: DVec2, pad: f64) -> Option
         .map(|(id, _)| id)
 }
 
-fn seg_dist(p: DVec2, a: DVec2, b: DVec2) -> f64 {
-    let d = b - a;
-    let t = if d.length_squared() > 0.0 { ((p - a).dot(d) / d.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
-    (a + d * t - p).length()
-}
-
 fn poly_dist(points: &[DVec2], closed: bool, p: DVec2) -> f64 {
-    let mut d = points.windows(2).map(|w| seg_dist(p, w[0], w[1])).fold(f64::INFINITY, f64::min);
+    let mut d = points.windows(2).map(|w| cad_core::point_segment_distance_2d(p, w[0], w[1])).fold(f64::INFINITY, f64::min);
     if closed && points.len() > 2 {
-        d = d.min(seg_dist(p, points[points.len() - 1], points[0]));
+        d = d.min(cad_core::point_segment_distance_2d(p, points[points.len() - 1], points[0]));
     }
     if points.len() == 1 {
         d = (points[0] - p).length();

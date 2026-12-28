@@ -12,6 +12,9 @@ use std::f64::consts::TAU;
 /// Revolve `regions` about `axis` from `start_angle` to `end_angle`
 /// (radians, end > start; a sweep of 2pi gives a closed body without caps).
 pub fn revolve(feature: u64, plane: &Plane, regions: &[Region2], axis: &Axis, start_angle: f64, end_angle: f64) -> KResult<Solid> {
+    if !start_angle.is_finite() || !end_angle.is_finite() || !axis.origin.is_finite() || !axis.dir.is_finite() || axis.dir.length_squared() < 1e-24 {
+        return invalid("revolve parameters must be finite and axis non-zero");
+    }
     let sweep = (end_angle - start_angle).min(TAU);
     if sweep <= 1e-9 {
         return invalid("revolve angle must be positive");

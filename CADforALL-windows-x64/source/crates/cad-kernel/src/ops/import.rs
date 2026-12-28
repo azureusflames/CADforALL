@@ -1,37 +1,20 @@
 //! Imported mesh bodies: group triangles into planar faces (and smooth
 //! faceted regions) so that faces can be referenced and sketched on.
 
+use crate::solid::components::undirected_edge_tris;
 use crate::solid::{FaceDef, Solid};
-use cad_core::{DVec3, FaceTag, Plane, Role};
+use cad_core::{DVec3, FaceTag, Plane, Role, UnionFind};
 use cad_geom::Surface;
 use cad_mesh::Mesh;
 use std::collections::HashMap;
 
-/// Build a solid from an imported mesh. Coplanar edge-connected triangles
-/// become planar faces; adjacent groups meeting at a dihedral angle below
-/// ~15 degrees are merged into faceted (curved) faces. Faces are tagged
-/// `Role::Imported` with `index` = face number (ordered by first triangle).
-pub fn from_mesh(feature: u64, mesh: &Mesh) -> Solid {
-    if mesh.triangles.is_empty() {
-        return Solid::default();
-    }
-    let tol = (mesh.bbox().diagonal() * 1e-9).max(1e-9);
-    let (positions, triangles, _) = crate::solid::weld::weld_mesh(&mesh.positions, &mesh.triangles, tol);
-    let m = Mesh { positions, face_ids: vec![0; triangles.len()], triangles };
+fn grow_planar_groups(
+    m: &Mesh,
+    normals: &[DVec3],
+    edge_tris: &HashMap<(u32, u32), Vec<usize>>,
+    dist_tol: f64,
+) -> (Vec<usize>, Vec<Plane>) {
     let nt = m.triangles.len();
-    let normals: Vec<DVec3> = (0..nt)
-        .map(|i| {
-            let [a, b, c] = m.triangle(i);
-            (b - a).cross(c - a).normalize_or_zero()
-        })
-        .collect();
-    let mut edge_tris: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
-    for (i, t) in m.triangles.iter().enumerate() {
-        for k in 0..3 {
-            let (a, b) = (t[k], t[(k + 1) % 3]);
-            edge_tris.entry((a.min(b), a.max(b))).or_default().push(i);
-        }
-    }
     let neighbours = |i: usize| -> Vec<usize> {
         let t = m.triangles[i];
         (0..3)
@@ -41,8 +24,6 @@ pub fn from_mesh(feature: u64, mesh: &Mesh) -> Solid {
             })
             .collect()
     };
-    // Pass 1: planar region growing.
-    let dist_tol = mesh.bbox().diagonal() * 1e-6 + 1e-9;
     let mut group = vec![usize::MAX; nt];
     let mut planes: Vec<Plane> = Vec::new();
     for seed in 0..nt {
@@ -66,49 +47,69 @@ pub fn from_mesh(feature: u64, mesh: &Mesh) -> Solid {
             }
         }
     }
-    // Pass 2: merge smooth neighbours (union-find over groups).
-    let mut parent: Vec<usize> = (0..planes.len()).collect();
-    fn find(p: &mut [usize], x: usize) -> usize {
-        let mut r = x;
-        while p[r] != r {
-            r = p[r];
-        }
-        p[x] = r;
-        r
-    }
+    (group, planes)
+}
+
+fn merge_smooth_faces(
+    feature: u64,
+    group: &[usize],
+    planes: &[Plane],
+    normals: &[DVec3],
+    edge_tris: &HashMap<(u32, u32), Vec<usize>>,
+) -> (Vec<FaceDef>, Vec<u32>) {
+    let mut uf = UnionFind::new(planes.len());
     let cos_lim = 15f64.to_radians().cos();
     for tris in edge_tris.values() {
         if let [a, b] = tris[..]
             && group[a] != group[b]
             && normals[a].dot(normals[b]) > cos_lim
         {
-            let (ra, rb) = (find(&mut parent, group[a]), find(&mut parent, group[b]));
-            if ra != rb {
-                parent[ra.max(rb)] = ra.min(rb);
-            }
+            uf.union(group[a] as u32, group[b] as u32);
         }
     }
-    // Number faces by first triangle.
-    let mut face_of_root: HashMap<usize, u32> = HashMap::new();
+    let mut face_of_root: HashMap<u32, u32> = HashMap::new();
     let mut members: Vec<Vec<usize>> = Vec::new();
-    let mut face_ids = vec![0u32; nt];
-    for t in 0..nt {
-        let r = find(&mut parent, group[t]);
+    let mut face_ids = vec![0u32; group.len()];
+    for (t, &gt) in group.iter().enumerate() {
+        let r = uf.find(gt as u32);
         let f = *face_of_root.entry(r).or_insert_with(|| {
             members.push(Vec::new());
             (members.len() - 1) as u32
         });
-        members[f as usize].push(group[t]);
+        members[f as usize].push(gt);
         face_ids[t] = f;
     }
     let defs: Vec<FaceDef> = members
         .iter()
         .enumerate()
         .map(|(i, gs)| {
-            let planar = gs.iter().all(|g| *g == gs[0]);
-            let surface = if planar { Surface::Plane(planes[gs[0]]) } else { Surface::Faceted };
+            let surface = if gs.iter().all(|g| *g == gs[0]) { Surface::Plane(planes[gs[0]]) } else { Surface::Faceted };
             FaceDef::new(FaceTag::new(feature, Role::Imported, i as u64, 0), surface)
         })
         .collect();
+    (defs, face_ids)
+}
+
+/// Build a solid from an imported mesh. Coplanar edge-connected triangles
+/// become planar faces; adjacent groups meeting at a dihedral angle below
+/// ~15 degrees are merged into faceted (curved) faces. Faces are tagged
+/// `Role::Imported` with `index` = face number (ordered by first triangle).
+pub fn from_mesh(feature: u64, mesh: &Mesh) -> Solid {
+    if mesh.triangles.is_empty() {
+        return Solid::default();
+    }
+    let diag = mesh.bbox().diagonal();
+    let tol = (diag * 1e-9).max(1e-9);
+    let (positions, triangles, _) = crate::solid::weld::weld_mesh(&mesh.positions, &mesh.triangles, tol);
+    let m = Mesh { positions, face_ids: vec![0; triangles.len()], triangles };
+    let normals: Vec<DVec3> = (0..m.triangles.len())
+        .map(|i| {
+            let [a, b, c] = m.triangle(i);
+            (b - a).cross(c - a).normalize_or_zero()
+        })
+        .collect();
+    let edge_tris = undirected_edge_tris(&m);
+    let (group, planes) = grow_planar_groups(&m, &normals, &edge_tris, diag * 1e-6 + 1e-9);
+    let (defs, face_ids) = merge_smooth_faces(feature, &group, &planes, &normals, &edge_tris);
     Solid::from_parts(defs, Mesh { face_ids, ..m }).unwrap_or_default()
 }

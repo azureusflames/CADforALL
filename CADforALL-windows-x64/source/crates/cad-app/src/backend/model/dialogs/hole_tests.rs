@@ -59,7 +59,7 @@ fn preselected_face_gives_a_centre_point_and_converts() {
     let face = FaceRef { body, tag: top };
     let b = for_action(crate::input::Action::Hole, &[Selection::Face(face)], &c).unwrap();
     assert_eq!(b.refs["face"], vec![Selection::Face(face)]);
-    assert_eq!(hole::text(&b.dialog, "face_points"), "0 mm, 0 mm");
+    assert_eq!(fields::text(&b.dialog, "face_points"), "0 mm, 0 mm");
     let FeatureKind::Hole(h) = to_kind(&b.dialog, &b.refs, &c).unwrap() else { panic!() };
     assert_eq!(h.locations.len(), 1);
     assert_eq!((h.size.as_str(), h.end), ("M6", HoleEnd::ThroughAll));

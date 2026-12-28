@@ -44,7 +44,7 @@ pub fn vertex_normals(mesh: &Mesh, crease_angle: f64, split_face_ids: bool) -> S
             continue;
         }
         let (t0, t1) = (uses[0].0, uses[1].0);
-        if split_face_ids && mesh.face_ids[t0 as usize] != mesh.face_ids[t1 as usize] {
+        if split_face_ids && mesh.face_ids.get(t0 as usize).copied().unwrap_or(0) != mesh.face_ids.get(t1 as usize).copied().unwrap_or(0) {
             continue;
         }
         if fn_[t0 as usize].dot(fn_[t1 as usize]) < cos_c {
@@ -56,7 +56,7 @@ pub fn vertex_normals(mesh: &Mesh, crease_angle: f64, split_face_ids: bool) -> S
     let mut out = ShadedMesh::default();
     let mut group_vertex: HashMap<u32, u32> = HashMap::new();
     let mut corner_vertex = vec![0u32; nt * 3];
-    for t in 0..nt {
+    for (t, &tri_norm) in fn_.iter().enumerate() {
         for k in 0..3 {
             let c = (t * 3 + k) as u32;
             let r = uf.find(c);
@@ -73,12 +73,12 @@ pub fn vertex_normals(mesh: &Mesh, crease_angle: f64, split_face_ids: bool) -> S
             let (e1, e2) = (p[(k + 1) % 3] - p[k], p[(k + 2) % 3] - p[k]);
             let w = e1.angle_between(e2);
             if w.is_finite() {
-                out.normals[v as usize] += fn_[t] * w;
+                out.normals[v as usize] += tri_norm * w;
             }
         }
         let c = t * 3;
         out.triangles.push([corner_vertex[c], corner_vertex[c + 1], corner_vertex[c + 2]]);
-        out.face_ids.push(mesh.face_ids[t]);
+        out.face_ids.push(mesh.face_ids.get(t).copied().unwrap_or(0));
     }
     for n in &mut out.normals {
         *n = n.normalize_or_zero();

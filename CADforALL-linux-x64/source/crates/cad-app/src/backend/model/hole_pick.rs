@@ -47,13 +47,13 @@ impl ModelBackend {
         let map = RefMap::new(base, &self.cache);
         let Some(Selection::Face(face)) = map.to_model(&target) else { return };
         let Ok(xy) = face_point_coords(base, &face, point) else { return };
-        if let Some(FieldKind::Selection { items, .. }) = d.field_mut("face").map(|f| &mut f.kind) {
-            if items.first() != Some(&target) {
-                items.clear();
-                items.push(target);
-                if let Some(FieldKind::Text(t)) = d.field_mut("face_points").map(|f| &mut f.kind) {
-                    t.clear();
-                }
+        if let Some(FieldKind::Selection { items, .. }) = d.field_mut("face").map(|f| &mut f.kind)
+            && items.first() != Some(&target)
+        {
+            items.clear();
+            items.push(target);
+            if let Some(FieldKind::Text(t)) = d.field_mut("face_points").map(|f| &mut f.kind) {
+                t.clear();
             }
         }
         push_point(d, xy.x, xy.y);

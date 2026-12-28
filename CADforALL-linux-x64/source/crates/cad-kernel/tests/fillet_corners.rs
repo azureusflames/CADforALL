@@ -92,3 +92,63 @@ fn variable_radius_fillet_volume() {
     let ff = f.face(FaceTag::new(9, Role::Fillet, e.hash64(), 0)).unwrap();
     assert!(matches!(ff.surface, Surface::Nurbs(_)));
 }
+
+#[test]
+fn curved_face_three_edge_corner_and_stadium_tangent_chain() {
+    use cad_core::{DVec2, DVec3, Plane};
+    use cad_geom::{Curve2, Loop2, Region2, Segment2};
+
+    // Half-cylinder: flat front face + curved cylindrical wall + flat top face meet at 3-edge corners.
+    let semi = Region2 {
+        outer: Loop2 {
+            segments: vec![
+                Segment2 { curve: Curve2::Line { a: DVec2::new(-20.0, 0.0), b: DVec2::new(20.0, 0.0) }, source: 1 },
+                Segment2 {
+                    curve: Curve2::Arc { center: DVec2::ZERO, radius: 20.0, start_angle: 0.0, end_angle: PI, ccw: true },
+                    source: 2,
+                },
+            ],
+        },
+        holes: vec![],
+    };
+    let hc = extrude(1, &Plane::XY, &[semi], DVec3::Z, 0.0, 30.0, 0.0).unwrap();
+    let top_tag = FaceTag::new(1, Role::EndCap, 0, 0);
+    let front_tag = FaceTag::new(1, Role::Side, 1, 0);
+    let edges: Vec<_> = hc
+        .edges
+        .iter()
+        .filter(|e| e.tag.a == top_tag || e.tag.b == top_tag || e.tag.a == front_tag || e.tag.b == front_tag)
+        .map(|e| e.tag)
+        .collect();
+    let filleted_hc = fillet(&hc, 2, &edges, 2.0).unwrap();
+    assert_valid(&filleted_hc);
+
+    // Stadium/slot: 2 straight segments + 2 semicircular arcs -> filleting top perimeter must yield 2 cylinders + 2 tori.
+    let slot = Region2 {
+        outer: Loop2 {
+            segments: vec![
+                Segment2 { curve: Curve2::Line { a: DVec2::new(-15.0, -10.0), b: DVec2::new(15.0, -10.0) }, source: 1 },
+                Segment2 {
+                    curve: Curve2::Arc { center: DVec2::new(15.0, 0.0), radius: 10.0, start_angle: -PI / 2.0, end_angle: PI / 2.0, ccw: true },
+                    source: 2,
+                },
+                Segment2 { curve: Curve2::Line { a: DVec2::new(15.0, 10.0), b: DVec2::new(-15.0, 10.0) }, source: 3 },
+                Segment2 {
+                    curve: Curve2::Arc { center: DVec2::new(-15.0, 0.0), radius: 10.0, start_angle: PI / 2.0, end_angle: 1.5 * PI, ccw: true },
+                    source: 4,
+                },
+            ],
+        },
+        holes: vec![],
+    };
+    let st = extrude(3, &Plane::XY, &[slot], DVec3::Z, 0.0, 15.0, 0.0).unwrap();
+    let st_top = FaceTag::new(3, Role::EndCap, 0, 0);
+    let top_edges: Vec<_> = st.edges.iter().filter(|e| e.tag.a == st_top || e.tag.b == st_top).map(|e| e.tag).collect();
+    assert_eq!(top_edges.len(), 4);
+    let st_f = fillet(&st, 4, &top_edges, 2.0).unwrap();
+    assert_valid(&st_f);
+    let fillet_faces: Vec<_> = st_f.faces.iter().filter(|f| f.tag.role == Role::Fillet).collect();
+    assert_eq!(fillet_faces.len(), 4);
+    assert_eq!(fillet_faces.iter().filter(|f| matches!(f.surface, Surface::Cylinder { .. })).count(), 2);
+    assert_eq!(fillet_faces.iter().filter(|f| matches!(f.surface, Surface::Torus { .. })).count(), 2);
+}

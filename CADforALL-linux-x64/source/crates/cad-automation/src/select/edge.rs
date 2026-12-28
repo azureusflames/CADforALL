@@ -109,9 +109,7 @@ impl Ctx<'_> {
                 let mut out: Vec<EdgeCand> = Vec::new();
                 for it in items {
                     for c in self.query_edges(it)? {
-                        if !out.iter().any(|o| o.body == c.body && o.tag == c.tag) {
-                            out.push(c);
-                        }
+                        super::face::push_unique(&mut out, c, |o, c| o.body == c.body && o.tag == c.tag);
                     }
                 }
                 Ok(out)
@@ -186,23 +184,16 @@ impl Ctx<'_> {
         }
         if let Some(e) = &q.extreme {
             let along = q.along.as_ref().map(parse_dir).transpose()?.unwrap_or(DVec3::Z);
-            let sign = match e.trim().to_ascii_lowercase().as_str() {
-                "max" => 1.0,
-                "min" => -1.0,
-                _ => return Err(CmdError::bad("\"extreme\" must be \"max\" or \"min\"")),
-            };
+            let sign = super::face::parse_extreme_sign(e)?;
             super::face::keep_extreme(&mut c, |x| sign * x.mid.dot(along));
         }
         if let Some(p) = &q.near {
             let p = self.p3_mm(parse_point(p)?);
             let st = self.state();
-            let dist = |x: &EdgeCand| {
+            super::face::keep_nearest(&mut c, |x| {
                 let pts = st.body(x.body).map(|b| cad_kernel::edge_sample_points(&b.solid, x.tag)).unwrap_or_default();
                 pts.iter().map(|s| s.distance(p)).fold(x.mid.distance(p), f64::min)
-            };
-            if let Some(best) = c.iter().min_by(|a, b| dist(a).total_cmp(&dist(b))).cloned() {
-                c = vec![best];
-            }
+            });
         }
         Ok(c)
     }

@@ -180,17 +180,26 @@ pub fn external_thread_form(feature: u64, body: &Solid, form: ThreadForm, d: f64
 /// Cut a modeled internal thread into a through hole of Ø D1 (tap drill)
 /// from z0 to z1 (both ends free).
 pub fn internal_thread(feature: u64, body: &Solid, d: f64, pitch: f64, z0: f64, z1: f64) -> PResult<Solid> {
+    internal_thread_ends(feature, body, d, pitch, z0, z1, [true, true])
+}
+
+/// Cut a modeled internal thread from `z0` to `z1`, specifying whether each
+/// end (`[z0, z1]`) exits into free air (`true`) or ends blindly inside
+/// material (`false`, smoothly fading out via run-out).
+pub fn internal_thread_ends(feature: u64, body: &Solid, d: f64, pitch: f64, z0: f64, z1: f64, free: [bool; 2]) -> PResult<Solid> {
     let geometry = ThreadGeometry::new(ThreadForm::Iso60, pitch, true)?;
+    let length = z1 - z0;
+    let ro = (1.5 * pitch).min(0.6 * length.max(0.0));
     let tool = ThreadTool {
         internal: true,
         radius: tap_drill(d, pitch) / 2.0,
         geometry,
         starts: 1,
         hand: 1.0,
-        length: z1 - z0,
-        extend: [pitch, pitch],
-        chamfer: [true, true],
-        runout: [0.0, 0.0],
+        length,
+        extend: [if free[0] { pitch } else { 0.0 }, if free[1] { pitch } else { 0.0 }],
+        chamfer: free,
+        runout: [if free[0] { 0.0 } else { ro }, if free[1] { 0.0 } else { ro }],
     };
     let t = build_thread_tool(feature, &tool)?;
     let t = retag(&cad_mech::build::place(&t, &cad_core::DMat4::from_translation(DVec3::new(0.0, 0.0, z0))), feature, tags::THREAD);

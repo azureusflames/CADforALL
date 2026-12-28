@@ -72,6 +72,12 @@ pub struct BackendView<'a> {
     pub can_redo: bool,
 }
 
+impl BackendView<'_> {
+    pub fn active_kind(&self) -> DocKind {
+        self.tabs.iter().find(|t| t.id == self.active_tab).map(|t| t.kind).unwrap_or(DocKind::PartStudio)
+    }
+}
+
 /// What the backend asks the GUI to do in response to a command.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BackendEvent {

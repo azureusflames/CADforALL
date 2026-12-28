@@ -27,12 +27,19 @@ pub fn circular_pattern(sk: &mut Sketch, ids: &[u64], center: DVec2, count: usiz
     let step = if full { total_angle / count as f64 } else { total_angle / (count - 1) as f64 };
     (1..count)
         .map(|k| {
-            let (s, c) = (step * k as f64).sin_cos();
+            let ang = step * k as f64;
+            let (s, c) = ang.sin_cos();
             let rot = move |p: DVec2| {
                 let v = p - center;
                 center + DVec2::new(v.x * c - v.y * s, v.x * s + v.y * c)
             };
-            copy_entities(sk, ids, &rot, false, &|_| false).new_ids
+            let new_ids = copy_entities(sk, ids, &rot, false, &|_| false).new_ids;
+            for &nid in &new_ids {
+                if let Some(crate::model::Geometry::Text(t)) = sk.entities.get_mut(&nid).map(|e| &mut e.geom) {
+                    t.rotation += ang;
+                }
+            }
+            new_ids
         })
         .collect()
 }

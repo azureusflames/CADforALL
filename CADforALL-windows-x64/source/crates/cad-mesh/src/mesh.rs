@@ -28,10 +28,24 @@ impl Mesh {
     }
     /// Append another mesh (indices are offset).
     pub fn append(&mut self, other: &Mesh) {
+        self.append_with_face_offset(other, 0);
+    }
+    /// Append another mesh, adding `face_offset` to each appended face id
+    /// (and padding missing `face_ids` so indices stay aligned with `triangles`).
+    pub fn append_with_face_offset(&mut self, other: &Mesh, face_offset: u32) {
+        let prev_tris = self.triangles.len();
         let off = self.positions.len() as u32;
         self.positions.extend_from_slice(&other.positions);
         self.triangles.extend(other.triangles.iter().map(|t| [t[0] + off, t[1] + off, t[2] + off]));
-        self.face_ids.extend_from_slice(&other.face_ids);
+        if self.face_ids.is_empty() && other.face_ids.is_empty() && face_offset == 0 {
+            return;
+        }
+        if self.face_ids.len() < prev_tris {
+            self.face_ids.resize(prev_tris, 0);
+        }
+        for i in 0..other.triangles.len() {
+            self.face_ids.push(other.face_ids.get(i).copied().unwrap_or(0).saturating_add(face_offset));
+        }
     }
     pub fn transform(&mut self, m: &DMat4) {
         for p in &mut self.positions {

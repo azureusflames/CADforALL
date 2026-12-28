@@ -29,11 +29,25 @@ pub fn ray_triangle(o: DVec3, d: DVec3, a: DVec3, b: DVec3, c: DVec3) -> Option<
 
 /// Entry distance into an AABB (slab test), if hit in front of the origin.
 pub fn ray_aabb(o: DVec3, inv_d: DVec3, min: DVec3, max: DVec3) -> Option<f64> {
-    let t1 = (min - o) * inv_d;
-    let t2 = (max - o) * inv_d;
-    let tmin = t1.min(t2).max_element();
-    let tmax = t1.max(t2).min_element();
-    (tmax >= tmin.max(0.0)).then_some(tmin.max(0.0))
+    let mut tmin = 0.0_f64;
+    let mut tmax = f64::INFINITY;
+    for axis in 0..3 {
+        let inv = inv_d[axis];
+        if !inv.is_finite() {
+            if o[axis] < min[axis] || o[axis] > max[axis] {
+                return None;
+            }
+        } else {
+            let t1 = (min[axis] - o[axis]) * inv;
+            let t2 = (max[axis] - o[axis]) * inv;
+            tmin = tmin.max(t1.min(t2));
+            tmax = tmax.min(t1.max(t2));
+            if tmax < tmin {
+                return None;
+            }
+        }
+    }
+    (tmax >= tmin && tmin.is_finite()).then_some(tmin)
 }
 
 /// Distance from `p` to segment ab and the parameter t (0..1) of the closest point.
@@ -63,6 +77,11 @@ mod tests {
         let inv = DVec3::ONE / d;
         assert!(ray_aabb(DVec3::new(-5.0, 0.5, 0.5), inv, DVec3::ZERO, DVec3::ONE).is_some());
         assert!(ray_aabb(DVec3::new(-5.0, 2.5, 0.5), inv, DVec3::ZERO, DVec3::ONE).is_none());
+        // Exact zero direction components on box boundary (`0 * inf` must not produce NaN or +inf).
+        let inv_axis = DVec3::ONE / DVec3::X;
+        assert_eq!(ray_aabb(DVec3::new(-2.0, 0.0, 0.0), inv_axis, DVec3::ZERO, DVec3::ONE), Some(2.0));
+        assert_eq!(ray_aabb(DVec3::new(-2.0, 2.0, 0.0), inv_axis, DVec3::ZERO, DVec3::ONE), None);
+        assert_eq!(ray_aabb(DVec3::new(-2.0, -2.0, -2.0), DVec3::ONE / DVec3::ZERO, DVec3::ZERO, DVec3::ONE), None);
     }
 
     #[test]

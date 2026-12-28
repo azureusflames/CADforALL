@@ -27,7 +27,20 @@ pub fn point_on_curve(v: &View, point: u64, curve: u64, out: &mut Vec<f64>) -> S
             let cv = v.curve(curve)?;
             let cp = closest_point(&cv, p);
             let t = unit(tangent_at(&cv, cp.t));
-            cross2(t, p - cp.point)
+            let rv = v.ref_view();
+            let rcv = rv.curve(curve)?;
+            let rp = rv.point(point)?;
+            let rcp = closest_point(&rcv, rp);
+            let rt = unit(tangent_at(&rcv, rcp.t));
+            let rd = rp - rcp.point;
+            let overshoot = !rcv.is_closed()
+                && ((rcp.t <= 1e-6 && rt.dot(rd) < -1e-9) || (rcp.t >= 1.0 - 1e-6 && rt.dot(rd) > 1e-9));
+            if overshoot {
+                let sign = if cross2(rt, rd) >= 0.0 { 1.0 } else { -1.0 };
+                sign * (p - cp.point).length()
+            } else {
+                cross2(t, p - cp.point)
+            }
         }
         Geometry::Point { .. } | Geometry::Text(_) => return Err(SketchError::WrongType { id: curve, expected: "curve" }),
     };
@@ -83,7 +96,11 @@ fn line_circle(v: &View, line: u64, circ: u64) -> SketchResult<f64> {
         // well-conditioned form at a shared end point: radius perpendicular to the line
         return Ok(unit(b - a).dot(c - v.point(p)?));
     }
-    Ok(line_dist(c, a, b).abs() - r)
+    let rv = v.ref_view();
+    let (ra, rb) = rv.line(line)?;
+    let (rc, _) = rv.circle(circ)?;
+    let s = if line_dist(rc, ra, rb) >= 0.0 { 1.0 } else { -1.0 };
+    Ok(s * line_dist(c, a, b) - r)
 }
 
 fn circle_circle(v: &View, a: u64, b: u64, internal: bool) -> SketchResult<f64> {
@@ -94,8 +111,16 @@ fn circle_circle(v: &View, a: u64, b: u64, internal: bool) -> SketchResult<f64> 
         let p = v.point(p)?;
         return Ok(cross2(unit(c1 - p), c2 - p));
     }
-    let d = (c1 - c2).length();
-    Ok(if internal { d - (r1 - r2).abs() } else { d - (r1 + r2) })
+    let rv = v.ref_view();
+    let (rc1, rr1) = rv.circle(a)?;
+    let (rc2, rr2) = rv.circle(b)?;
+    let d = if (rc1 - rc2).length_squared() > 1e-24 { (c1 - c2).length() } else { (c1 - c2).x };
+    if internal {
+        let sr = if rr1 >= rr2 { 1.0 } else { -1.0 };
+        Ok(d - sr * (r1 - r2))
+    } else {
+        Ok(d - (r1 + r2))
+    }
 }
 
 /// End point of `a` that is also an end point of `b` (same id or directly coincident).
@@ -123,7 +148,12 @@ fn line_ellipse(v: &View, line: u64, ell: u64) -> SketchResult<f64> {
     let (a, b) = v.line(line)?;
     let (c, m, minor) = v.ellipse(ell)?;
     let (qa, qb) = (ellipse_frame(a, c, m, minor), ellipse_frame(b, c, m, minor));
-    Ok((line_dist(DVec2::ZERO, qa, qb).abs() - 1.0) * m.length().min(minor.abs()))
+    let rv = v.ref_view();
+    let (ra, rb) = rv.line(line)?;
+    let (rc, rm, rminor) = rv.ellipse(ell)?;
+    let (rqa, rqb) = (ellipse_frame(ra, rc, rm, rminor), ellipse_frame(rb, rc, rm, rminor));
+    let s = if line_dist(DVec2::ZERO, rqa, rqb) >= 0.0 { 1.0 } else { -1.0 };
+    Ok((s * line_dist(DVec2::ZERO, qa, qb) - 1.0) * m.length().min(minor.abs()))
 }
 
 /// G1 continuity at the closest pair of curve end points.
@@ -146,7 +176,8 @@ fn endpoint_g1(v: &View, a: u64, b: u64) -> SketchResult<f64> {
 pub fn normal(v: &View, line: u64, curve: u64, out: &mut Vec<f64>) -> SketchResult<()> {
     let (a, b) = v.line(line)?;
     let r = match v.geom(curve)? {
-        Geometry::Circle { .. } | Geometry::Arc { .. } | Geometry::Ellipse { .. } => line_dist(v.center(curve)?, a, b),
+        Geometry::Circle { .. } | Geometry::Arc { .. } => line_dist(v.center(curve)?, a, b),
+        Geometry::Ellipse { .. } => line_normal_ellipse(v, line, curve, a, b)?,
         Geometry::Line { .. } => {
             let (c, d) = v.line(curve)?;
             unit(b - a).dot(unit(d - c))
@@ -155,4 +186,28 @@ pub fn normal(v: &View, line: u64, curve: u64, out: &mut Vec<f64>) -> SketchResu
     };
     out.push(r);
     Ok(())
+}
+
+/// Closed-form point on `ellipse` whose surface normal is parallel to `line`,
+/// requiring `line` to pass through that point.
+fn line_normal_ellipse(v: &View, line: u64, ell: u64, a: DVec2, b: DVec2) -> SketchResult<f64> {
+    let foot = |vw: &View| -> SketchResult<(DVec2, DVec2, DVec2)> {
+        let (la, lb) = vw.line(line)?;
+        let (c, m, minor) = vw.ellipse(ell)?;
+        let ra = m.length().max(1e-300);
+        let rb = minor.abs().max(1e-300);
+        let e1 = m / ra;
+        let e2 = DVec2::new(-e1.y, e1.x);
+        let u = unit(lb - la);
+        let (u1, u2) = (u.dot(e1), u.dot(e2));
+        let h = (ra * u1).hypot(rb * u2).max(1e-300);
+        let step = (e1 * (ra * ra * u1) + e2 * (rb * rb * u2)) / h;
+        Ok((c + step, c - step, (la + lb) * 0.5))
+    };
+    let rv = v.ref_view();
+    let (rp_pos, rp_neg, rmid) = foot(&rv)?;
+    let use_pos = (rp_pos - rmid).length_squared() <= (rp_neg - rmid).length_squared();
+    let (p_pos, p_neg, _) = foot(v)?;
+    let target = if use_pos { p_pos } else { p_neg };
+    Ok(line_dist(target, a, b))
 }

@@ -45,7 +45,7 @@ pub fn thread_face(state: &RegenState, f: &FaceRef) -> RResult<ThreadFace> {
         t0 = t0.min(t);
         t1 = t1.max(t);
     }
-    if !(t1 > t0) {
+    if !t0.is_finite() || !t1.is_finite() || t1 <= t0 {
         return Err(RegenError::Invalid("cylindrical face has no length".into()));
     }
     // Probe just beyond each end, half a millimetre (or 5% of r) off the wall.
@@ -131,7 +131,10 @@ pub fn run(ctx: &mut Ctx, p: &ThreadFeature) -> RResult<()> {
     };
     let pitch = rt.geometry.pitch;
     if reaches_end && !free[1] {
-        length -= 0.02 * pitch; // never coplanar with a shoulder / hole bottom
+        length -= (0.02 * pitch).min(0.5 * length); // never coplanar with a shoulder / hole bottom
+    }
+    if !length.is_finite() || length <= 1e-6 {
+        return Err(RegenError::Invalid("cylindrical face is too short to thread".into()));
     }
     let starts = ctx.eval.count(&p.starts)?;
     let origin = tf.origin + tf.dir * t_start;
@@ -152,7 +155,9 @@ pub fn run(ctx: &mut Ctx, p: &ThreadFeature) -> RResult<()> {
         });
         return Ok(());
     }
-    let runout = if p.runout.as_str().trim().is_empty() { 1.5 * pitch } else { ctx.eval.length(&p.runout)?.max(0.0) };
+    let raw_runout = if p.runout.as_str().trim().is_empty() { 1.5 * pitch } else { ctx.eval.length(&p.runout)?.max(0.0) };
+    let runout_cap = if !free[0] && !(reaches_end && free[1]) { 0.45 * length } else { 0.85 * length };
+    let runout = raw_runout.min(runout_cap);
     let tool = ThreadTool {
         internal,
         radius: tf.radius,

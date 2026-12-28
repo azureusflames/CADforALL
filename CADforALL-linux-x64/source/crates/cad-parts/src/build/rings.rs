@@ -6,8 +6,8 @@
 //! modelled at the *free* diameter d3. E-clip: C-ring of OD d2 around the
 //! groove Ø d with a mouth of width a (the three prongs are simplified).
 
+use super::require_row;
 use super::shapes::{circle, extrude_on, retag, tags, Profile};
-use super::unknown_size;
 use crate::catalog::{PartKind, PartSpec};
 use crate::error::PResult;
 use crate::tables::hardware::{CirclipRow, EClipRow, DIN471, DIN472, DIN6799};
@@ -16,11 +16,11 @@ use cad_kernel::{BoolOp, Solid};
 
 pub fn circlip_row(spec: &PartSpec) -> PResult<CirclipRow> {
     let t: &[CirclipRow] = if spec.kind == PartKind::CirclipExternal { &DIN471 } else { &DIN472 };
-    t.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(t, spec, |r| r.size)
 }
 
 pub fn eclip_row(spec: &PartSpec) -> PResult<EClipRow> {
-    DIN6799.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&DIN6799, spec, |r| r.size)
 }
 
 fn polar(r: f64, a: f64) -> (f64, f64) {

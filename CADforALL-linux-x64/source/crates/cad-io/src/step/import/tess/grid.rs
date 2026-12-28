@@ -4,7 +4,7 @@ use super::cdt::point_in_loops;
 use super::domain::UvPt;
 use super::Tol;
 use crate::step::import::geom::Surface;
-use cad_core::DVec2;
+use cad_core::{point_segment_distance_2d, DVec2};
 
 pub struct Steps {
     /// Parameter steps (u, v); infinite when no refinement is needed.
@@ -45,12 +45,6 @@ pub fn steps(s: &Surface, lo: DVec2, hi: DVec2, tol: Tol) -> Steps {
     Steps { step: step.max(min_step), scale }
 }
 
-fn seg_dist(p: DVec2, a: DVec2, b: DVec2) -> f64 {
-    let ab = b - a;
-    let t = if ab.length_squared() > 0.0 { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
-    (a + ab * t - p).length()
-}
-
 /// Grid points strictly inside the domain and away from its boundary.
 pub fn interior_points(loops: &[Vec<UvPt>], st: &Steps) -> Vec<DVec2> {
     let (mut lo, mut hi) = (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY));
@@ -79,7 +73,7 @@ pub fn interior_points(loops: &[Vec<UvPt>], st: &Steps) -> Vec<DVec2> {
                 continue;
             }
             let q = p * st.scale;
-            if segs.iter().all(|(a, b)| seg_dist(q, *a, *b) > clearance) {
+            if segs.iter().all(|(a, b)| point_segment_distance_2d(q, *a, *b) > clearance) {
                 out.push(p);
             }
         }

@@ -4,7 +4,7 @@ use super::fields::*;
 use super::Built;
 use crate::icons::Icon;
 use crate::scene::pick_result::SelectKind::*;
-use crate::ui::widgets::dialog::{FeatureDialog, QuantityKind};
+use crate::ui::widgets::dialog::FeatureDialog;
 use cad_model::feature::{BooleanFeature, DeleteBodiesFeature, MirrorFeature, OpKind, SplitFeature, TransformFeature};
 use cad_model::{FeatureKind, Selection};
 
@@ -101,15 +101,12 @@ pub fn split_to_kind(d: &FeatureDialog, r: &FieldRefs, _ctx: &ConvCtx) -> Result
 }
 
 pub fn transform_dialog() -> FeatureDialog {
-    parts("bodies", "Parts", FeatureDialog::new("transform", "Transform", Icon::Cursor))
-        .quantity("dx", "Translate X", QuantityKind::Length, "0 mm")
-        .quantity("dy", "Translate Y", QuantityKind::Length, "0 mm")
-        .quantity("dz", "Translate Z", QuantityKind::Length, "10 mm")
-        .toggle("rotate", "Rotate", false)
-        .choice("axis_src", "Rotation axis", AXIS_OPTIONS)
-        .selection("axis", "Axis", &[Edge, SketchEntity, Face], Some(1))
-        .quantity("angle", "Angle", QuantityKind::Angle, "90 deg")
-        .toggle("copy", "Copy parts", false)
+    with_translate_rotate(
+        parts("bodies", "Parts", FeatureDialog::new("transform", "Transform", Icon::Cursor)),
+        ["0 mm", "0 mm", "10 mm"],
+        "90 deg",
+    )
+    .toggle("copy", "Copy parts", false)
 }
 
 pub fn build_transform(prefill: Option<&FeatureKind>, pre: &[Selection], _ctx: &ConvCtx) -> Built {
@@ -117,33 +114,19 @@ pub fn build_transform(prefill: Option<&FeatureKind>, pre: &[Selection], _ctx: &
     let mut refs = pre_parts(pre);
     if let Some(FeatureKind::Transform(f)) = prefill {
         refs.insert("bodies".into(), body_sels(&f.bodies));
-        for (k, e) in ["dx", "dy", "dz"].iter().zip(&f.translate) {
-            set_expr(&mut d, k, e);
-        }
-        if let Some((ax, ang)) = &f.rotate {
-            set_flag(&mut d, "rotate", true);
-            let (i, a) = axis_refs(ax);
-            set_choice(&mut d, "axis_src", i);
-            refs.insert("axis".into(), a);
-            set_expr(&mut d, "angle", ang);
-        }
+        fill_translate_rotate(&mut d, &mut refs, &f.translate, &f.rotate);
         set_flag(&mut d, "copy", f.copy);
     }
     Built { dialog: d, refs }
 }
 
 pub fn refresh_transform(d: &mut FeatureDialog) {
-    let rot = flag(d, "rotate");
-    let sel = choice(d, "axis_src") == 0;
-    set_visible(d, "axis_src", rot);
-    set_visible(d, "axis", rot && sel);
-    set_visible(d, "angle", rot);
+    refresh_translate_rotate(d);
 }
 
 pub fn transform_to_kind(d: &FeatureDialog, r: &FieldRefs, _ctx: &ConvCtx) -> Result<FeatureKind, String> {
     let bodies = require(bodies(refs(r, "bodies")), "parts to transform")?;
-    let translate = [expr(d, "dx")?, expr(d, "dy")?, expr(d, "dz")?];
-    let rotate = if flag(d, "rotate") { Some((axis(d, "axis_src", r, "axis")?, expr(d, "angle")?)) } else { None };
+    let (translate, rotate) = read_translate_rotate(d, r)?;
     Ok(FeatureKind::Transform(TransformFeature { bodies, translate, rotate, copy: flag(d, "copy") }))
 }
 

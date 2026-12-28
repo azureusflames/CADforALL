@@ -1,34 +1,15 @@
 //! Alignment dowel positions on a cut: points inside the section with enough
 //! material around a hole, spread apart (two per island when there is room).
 
-use cad_core::{DVec2, DVec3, Plane};
+use cad_core::{point_in_loops_even_odd, point_in_poly, point_segment_distance_2d, polygon_signed_area_2d as signed_area, DVec2, DVec3, Plane};
 use cad_mesh::Mesh;
 
 fn inside(loops: &[Vec<DVec2>], p: DVec2) -> bool {
-    let mut c = false;
-    for l in loops {
-        for i in 0..l.len() {
-            let (a, b) = (l[i], l[(i + 1) % l.len()]);
-            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
-                c = !c;
-            }
-        }
-    }
-    c
-}
-
-fn seg_dist(p: DVec2, a: DVec2, b: DVec2) -> f64 {
-    let ab = b - a;
-    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-300)).clamp(0.0, 1.0);
-    (a + ab * t).distance(p)
+    point_in_loops_even_odd(p, loops)
 }
 
 fn clearance(loops: &[Vec<DVec2>], p: DVec2) -> f64 {
-    loops.iter().flat_map(|l| (0..l.len()).map(move |i| seg_dist(p, l[i], l[(i + 1) % l.len()]))).fold(f64::MAX, f64::min)
-}
-
-fn signed_area(l: &[DVec2]) -> f64 {
-    (0..l.len()).map(|i| cad_core::cross2(l[i], l[(i + 1) % l.len()])).sum::<f64>() * 0.5
+    loops.iter().flat_map(|l| (0..l.len()).map(move |i| point_segment_distance_2d(p, l[i], l[(i + 1) % l.len()]))).fold(f64::MAX, f64::min)
 }
 
 /// Dowel centres (world, on `plane`) for the section of `mesh`: each needs
@@ -49,13 +30,15 @@ pub fn dowel_positions(mesh: &Mesh, plane: &Plane, hole_radius: f64, wall: f64, 
         lo = lo.min(*p);
         hi = hi.max(*p);
     }
-    let step = ((hi - lo).max_element() / 48.0).max(need * 0.25);
+    let span = hi - lo;
+    let axis_step = |len: f64| -> f64 { (len / 48.0).min(need * 0.5).max(len / 256.0).max(need * 0.15).max(1e-3) };
+    let (step_x, step_y) = (axis_step(span.x), axis_step(span.y));
     // candidates grouped by the outer loop (island) containing them
     let outers: Vec<usize> = (0..loops.len()).filter(|&i| signed_area(&loops[i]) > 0.0).collect();
     let mut groups: Vec<Vec<(DVec2, f64)>> = vec![Vec::new(); outers.len()];
-    let mut y = lo.y + step * 0.5;
+    let mut y = lo.y + step_y * 0.5;
     while y < hi.y {
-        let mut x = lo.x + step * 0.5;
+        let mut x = lo.x + step_x * 0.5;
         while x < hi.x {
             let p = DVec2::new(x, y);
             if inside(&loops, p) {
@@ -65,7 +48,7 @@ pub fn dowel_positions(mesh: &Mesh, plane: &Plane, hole_radius: f64, wall: f64, 
                     let owner = outers
                         .iter()
                         .enumerate()
-                        .filter(|(_, o)| inside(std::slice::from_ref(&loops[**o]), p))
+                        .filter(|(_, o)| point_in_poly(p, &loops[**o]))
                         .min_by(|a, b| signed_area(&loops[*a.1]).total_cmp(&signed_area(&loops[*b.1])))
                         .map(|(k, _)| k);
                     if let Some(k) = owner {
@@ -73,9 +56,9 @@ pub fn dowel_positions(mesh: &Mesh, plane: &Plane, hole_radius: f64, wall: f64, 
                     }
                 }
             }
-            x += step;
+            x += step_x;
         }
-        y += step;
+        y += step_y;
     }
     let mut out = Vec::new();
     for g in groups.iter().filter(|g| !g.is_empty()) {
@@ -92,4 +75,29 @@ pub fn dowel_positions(mesh: &Mesh, plane: &Plane, hole_radius: f64, wall: f64, 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cad_core::DVec3;
+
+    #[test]
+    fn dowel_positions_finds_narrow_high_aspect_strip() {
+        // 240 mm x 8 mm strip on XY plane; 3 mm dowel with 1.5 mm margin needs 3.0 mm wall distance (max available = 4.0 mm).
+        let mut m = Mesh::default();
+        let (x0, x1, y0, y1, z0, z1) = (0.0, 240.0, 0.0, 8.0, -10.0, 10.0);
+        m.positions = vec![
+            DVec3::new(x0, y0, z0), DVec3::new(x1, y0, z0), DVec3::new(x1, y1, z0), DVec3::new(x0, y1, z0),
+            DVec3::new(x0, y0, z1), DVec3::new(x1, y0, z1), DVec3::new(x1, y1, z1), DVec3::new(x0, y1, z1),
+        ];
+        m.triangles = vec![
+            [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7],
+            [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6],
+            [1, 2, 6], [1, 6, 5], [3, 0, 4], [3, 4, 7],
+        ];
+        m.face_ids = vec![0; 12];
+        let pts = dowel_positions(&m, &Plane::XY, 1.5, 1.5, 2);
+        assert_eq!(pts.len(), 2, "expected 2 dowels on narrow strip, got {pts:?}");
+    }
 }

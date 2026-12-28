@@ -52,6 +52,9 @@ pub(crate) fn unify(vals: &mut [Value], units: DocUnits, op: &str, span: Span) -
     for v in vals.iter_mut() {
         if v.bare && !target.is_unitless() {
             *v = v.adopt(target, units);
+            if !v.value.is_finite() {
+                return Err(ExprError::new(ErrorKind::NotFinite, span));
+            }
         } else if v.dim != target {
             let kind = ErrorKind::IncompatibleDims { op: op.into(), left: target, right: v.dim };
             return Err(ExprError::new(kind, span));
@@ -105,10 +108,13 @@ mod tests {
     }
 
     #[test]
-    fn unify_mismatch() {
+    fn unify_mismatch_and_overflow() {
         let mut v = [Value::new(1.0, Dim::LENGTH), Value::new(1.0, Dim::ANGLE)];
         assert!(unify(&mut v, DocUnits::default(), "add", Span::default()).is_err());
         let mut v = [Value::new(1.0, Dim::LENGTH), Value::new(1.0, Dim::UNITLESS)];
         assert!(unify(&mut v, DocUnits::default(), "add", Span::default()).is_err());
+        let u = DocUnits::new(LengthUnit::Meter, AngleUnit::Degree);
+        let mut v = [Value::new(1000.0, Dim::LENGTH), Value::bare(1e306)];
+        assert!(matches!(unify(&mut v, u, "eq", Span::default()), Err(e) if e.kind == ErrorKind::NotFinite));
     }
 }

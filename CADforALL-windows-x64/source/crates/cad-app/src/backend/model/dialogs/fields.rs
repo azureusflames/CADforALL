@@ -2,7 +2,8 @@
 //! selected model references into feature parameters, and prefilling.
 
 use crate::scene::pick_result::SelectKind;
-use crate::ui::widgets::dialog::{FeatureDialog, FieldKind};
+use crate::settings::units::UnitSettings;
+use crate::ui::widgets::dialog::{parse_quantity_with, FeatureDialog, FieldKind, QuantityKind};
 use cad_model::feature::{BodyOp, OpKind};
 use cad_model::regen::RegenState;
 use cad_model::{AxisRef, BodyId, EdgeRef, Expr, FaceRef, FeatureId, PartStudio, PlaneRef, RegionRef, Selection};
@@ -40,6 +41,30 @@ pub fn choice(d: &FeatureDialog, key: &str) -> usize {
 
 pub fn flag(d: &FeatureDialog, key: &str) -> bool {
     d.flag(key).unwrap_or(false)
+}
+
+/// Read the string of a `Text`, `Info`, or `Quantity` field.
+pub fn text(d: &FeatureDialog, key: &str) -> String {
+    match d.field(key).map(|f| &f.kind) {
+        Some(FieldKind::Text(s) | FieldKind::Info { text: s, .. } | FieldKind::Quantity { expr: s, .. }) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+/// Options of a `Choice` field.
+pub fn choice_options(d: &FeatureDialog, key: &str) -> Vec<String> {
+    match d.field(key).map(|f| &f.kind) {
+        Some(FieldKind::Choice { options, .. }) => options.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// Currently selected option string of a `Choice` field.
+pub fn choice_text(d: &FeatureDialog, key: &str) -> Option<String> {
+    match d.field(key).map(|f| &f.kind) {
+        Some(FieldKind::Choice { options, selected }) => options.get(*selected).cloned(),
+        _ => None,
+    }
 }
 
 pub fn refs<'a>(r: &'a FieldRefs, key: &str) -> &'a [Selection] {
@@ -143,8 +168,28 @@ pub fn require<T>(v: Vec<T>, what: &str) -> Result<Vec<T>, String> {
 // ---- prefilling ----------------------------------------------------------
 
 pub fn set_expr(d: &mut FeatureDialog, key: &str, e: &Expr) {
-    if let Some(FieldKind::Quantity { expr, .. }) = d.field_mut(key).map(|f| &mut f.kind) {
+    let vars = d.variables.clone();
+    if let Some(FieldKind::Quantity { kind, expr, value, min }) = d.field_mut(key).map(|f| &mut f.kind) {
         *expr = e.as_str().to_owned();
+        let parsed = parse_quantity_with(expr, *kind, &UnitSettings::default(), &vars).and_then(|v| {
+            if let Some(m) = *min
+                && v < m
+            {
+                Err(format!("Must be at least {m}"))
+            } else {
+                Ok(v)
+            }
+        });
+        if parsed.is_ok() || !vars.is_empty() || !expr.contains('#') {
+            *value = parsed;
+        }
+    }
+}
+
+/// Update the string of a `Text` or `Info` field.
+pub fn set_text(d: &mut FeatureDialog, key: &str, v: impl Into<String>) {
+    if let Some(FieldKind::Text(s) | FieldKind::Info { text: s, .. }) = d.field_mut(key).map(|f| &mut f.kind) {
+        *s = v.into();
     }
 }
 
@@ -179,6 +224,47 @@ pub fn with_targets(d: FeatureDialog) -> FeatureDialog {
 pub fn refresh_targets(d: &mut FeatureDialog) {
     let show = choice(d, "op") != 0;
     set_visible(d, "targets", show);
+}
+
+/// Add standard 3D translation + optional axis-angle rotation fields.
+pub fn with_translate_rotate(d: FeatureDialog, defaults: [&str; 3], default_angle: &str) -> FeatureDialog {
+    use SelectKind::{Edge, Face, SketchEntity};
+    d.quantity("dx", "Translate X", QuantityKind::Length, defaults[0])
+        .quantity("dy", "Translate Y", QuantityKind::Length, defaults[1])
+        .quantity("dz", "Translate Z", QuantityKind::Length, defaults[2])
+        .toggle("rotate", "Rotate", false)
+        .choice("axis_src", "Rotation axis", AXIS_OPTIONS)
+        .selection("axis", "Axis", &[Edge, SketchEntity, Face], Some(1))
+        .quantity("angle", "Angle", QuantityKind::Angle, default_angle)
+}
+
+pub fn fill_translate_rotate(d: &mut FeatureDialog, refs: &mut FieldRefs, translate: &[Expr; 3], rotate: &Option<(AxisRef, Expr)>) {
+    for (k, e) in ["dx", "dy", "dz"].iter().zip(translate) {
+        set_expr(d, k, e);
+    }
+    if let Some((ax, ang)) = rotate {
+        set_flag(d, "rotate", true);
+        let (i, a) = axis_refs(ax);
+        set_choice(d, "axis_src", i);
+        refs.insert("axis".into(), a);
+        set_expr(d, "angle", ang);
+    }
+}
+
+pub fn refresh_translate_rotate(d: &mut FeatureDialog) {
+    let rot = flag(d, "rotate");
+    let sel = choice(d, "axis_src") == 0;
+    set_visible(d, "axis_src", rot);
+    set_visible(d, "axis", rot && sel);
+    set_visible(d, "angle", rot);
+}
+
+pub type TranslateRotate = ([Expr; 3], Option<(AxisRef, Expr)>);
+
+pub fn read_translate_rotate(d: &FeatureDialog, r: &FieldRefs) -> Result<TranslateRotate, String> {
+    let translate = [expr(d, "dx")?, expr(d, "dy")?, expr(d, "dz")?];
+    let rotate = if flag(d, "rotate") { Some((axis(d, "axis_src", r, "axis")?, expr(d, "angle")?)) } else { None };
+    Ok((translate, rotate))
 }
 
 pub fn axis_refs(a: &AxisRef) -> (usize, Vec<Selection>) {

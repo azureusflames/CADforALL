@@ -8,6 +8,7 @@ use crate::theme::Theme;
 
 pub fn show(ui: &mut egui::Ui, s: &mut Settings, theme: &mut Theme, rename: &mut String, ch: &mut Changes) {
     let lib = &mut s.themes;
+    let prev_active = lib.active.clone();
     ui.horizontal(|ui| {
         ui.label("Active theme");
         egui::ComboBox::from_id_salt("theme_sel").selected_text(lib.active.clone()).width(200.0).show_ui(ui, |ui| {
@@ -53,7 +54,12 @@ pub fn show(ui: &mut egui::Ui, s: &mut Settings, theme: &mut Theme, rename: &mut
                 });
             }
     });
-    if !editable {
+    let active = lib.active.clone();
+    if active != prev_active {
+        *rename = active.clone();
+    }
+    if !lib.is_editable(&active) {
+        rename.clear();
         ui.label("Built-in themes are read-only — duplicate one to customise it.");
         return;
     }
@@ -65,7 +71,10 @@ pub fn show(ui: &mut egui::Ui, s: &mut Settings, theme: &mut Theme, rename: &mut
         ui.text_edit_singleline(rename);
         if ui.button("Rename").clicked() {
             match lib.rename(&active, rename) {
-                Ok(()) => ch.any = true,
+                Ok(()) => {
+                    *rename = lib.active.clone();
+                    ch.any = true;
+                }
                 Err(e) => ch.message = Some((Level::Error, e)),
             }
         }

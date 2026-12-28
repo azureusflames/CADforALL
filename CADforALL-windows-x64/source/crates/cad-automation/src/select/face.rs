@@ -139,9 +139,7 @@ impl Ctx<'_> {
                 let mut out: Vec<FaceCand> = Vec::new();
                 for it in items {
                     for c in self.query_faces(it)? {
-                        if !out.iter().any(|o| o.body == c.body && o.tag == c.tag) {
-                            out.push(c);
-                        }
+                        push_unique(&mut out, c, |o, c| o.body == c.body && o.tag == c.tag);
                     }
                 }
                 Ok(out)
@@ -191,11 +189,7 @@ impl Ctx<'_> {
                 Some(a) => parse_dir(a)?,
                 None => normal.unwrap_or(DVec3::Z),
             };
-            let sign = match e.trim().to_ascii_lowercase().as_str() {
-                "max" => 1.0,
-                "min" => -1.0,
-                _ => return Err(CmdError::bad("\"extreme\" must be \"max\" or \"min\"")),
-            };
+            let sign = parse_extreme_sign(e)?;
             keep_extreme(&mut c, |x| sign * x.info.centroid.dot(along));
         }
         if q.largest == Some(true) {
@@ -209,13 +203,10 @@ impl Ctx<'_> {
         if let Some(p) = &q.near {
             let p = self.p3_mm(parse_point(p)?);
             let st = self.state();
-            let dist = |x: &FaceCand| {
+            keep_nearest(&mut c, |x| {
                 let pts = st.body(x.body).map(|b| cad_kernel::face_sample_points(&b.solid, x.tag)).unwrap_or_default();
                 pts.iter().map(|s| s.distance(p)).fold(x.info.centroid.distance(p), f64::min)
-            };
-            if let Some(best) = c.iter().min_by(|a, b| dist(a).total_cmp(&dist(b))).cloned() {
-                c = vec![best];
-            }
+            });
         }
         Ok(c)
     }
@@ -262,4 +253,24 @@ pub fn keep_extreme<T>(c: &mut Vec<T>, score: impl Fn(&T) -> f64) {
     let Some(max) = c.iter().map(&score).reduce(f64::max) else { return };
     let tol = 1e-4 + max.abs() * 1e-9;
     c.retain(|x| score(x) >= max - tol);
+}
+
+pub fn parse_extreme_sign(s: &str) -> CmdResult<f64> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "max" => Ok(1.0),
+        "min" => Ok(-1.0),
+        _ => Err(CmdError::bad("\"extreme\" must be \"max\" or \"min\"")),
+    }
+}
+
+pub fn keep_nearest<T: Clone>(c: &mut Vec<T>, dist: impl Fn(&T) -> f64) {
+    if let Some(best) = c.iter().min_by(|a, b| dist(a).total_cmp(&dist(b))).cloned() {
+        *c = vec![best];
+    }
+}
+
+pub fn push_unique<T>(out: &mut Vec<T>, item: T, same: impl Fn(&T, &T) -> bool) {
+    if !out.iter().any(|o| same(o, &item)) {
+        out.push(item);
+    }
 }

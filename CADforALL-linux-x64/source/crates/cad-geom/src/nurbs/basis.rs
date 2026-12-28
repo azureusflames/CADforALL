@@ -72,23 +72,24 @@ pub fn ders_basis_funs(span: usize, u: f64, degree: usize, nd: usize, knots: &[f
     for r in 0..=p {
         let (mut s1, mut s2) = (0usize, 1usize);
         a[0][0] = 1.0;
+        let div = |num: f64, den: f64| if den.abs() < 1e-300 { 0.0 } else { num / den };
         for k in 1..=nd.min(p) {
             let mut d = 0.0;
             let rk = r as isize - k as isize;
             let pk = p - k;
             if r >= k {
-                a[s2][0] = a[s1][0] / ndu[pk + 1][rk as usize];
+                a[s2][0] = div(a[s1][0], ndu[pk + 1][rk as usize]);
                 d = a[s2][0] * ndu[rk as usize][pk];
             }
             let j1 = if rk >= -1 { 1 } else { (-rk) as usize };
             let j2 = if (r as isize - 1) <= pk as isize { k - 1 } else { p - r };
             for j in j1..=j2 {
                 let idx = (rk + j as isize) as usize;
-                a[s2][j] = (a[s1][j] - a[s1][j - 1]) / ndu[pk + 1][idx];
+                a[s2][j] = div(a[s1][j] - a[s1][j - 1], ndu[pk + 1][idx]);
                 d += a[s2][j] * ndu[idx][pk];
             }
             if r <= pk {
-                a[s2][k] = -a[s1][k - 1] / ndu[pk + 1][r];
+                a[s2][k] = div(-a[s1][k - 1], ndu[pk + 1][r]);
                 d += a[s2][k] * ndu[r][pk];
             }
             ders[k][r] = d;
@@ -107,8 +108,12 @@ pub fn ders_basis_funs(span: usize, u: f64, degree: usize, nd: usize, knots: &[f
 
 /// Clamped uniform knot vector for `n_ctrl` control points.
 pub fn clamped_uniform_knots(n_ctrl: usize, degree: usize) -> Vec<f64> {
+    if n_ctrl == 0 {
+        return vec![0.0, 1.0];
+    }
+    let degree = degree.min(n_ctrl - 1);
     let m = n_ctrl + degree + 1;
-    let inner = n_ctrl - degree; // number of spans
+    let inner = (n_ctrl - degree).max(1); // number of spans
     (0..m)
         .map(|i| {
             if i <= degree {

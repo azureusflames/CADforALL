@@ -21,13 +21,14 @@ pub fn read_glb(data: &[u8]) -> Result<Vec<MeshBody>> {
     let mut off = 12;
     let (mut json, mut bin): (Option<&[u8]>, Option<Vec<u8>>) = (None, None);
     while let (Some(len), Some(kind)) = (u32_at(off), data.get(off + 4..off + 8)) {
-        let chunk = data.get(off + 8..off + 8 + len).ok_or_else(|| err("truncated chunk"))?;
+        let next_off = off.checked_add(8).and_then(|x| x.checked_add(len)).ok_or_else(|| err("truncated chunk"))?;
+        let chunk = data.get(off + 8..next_off).ok_or_else(|| err("truncated chunk"))?;
         match kind {
             b"JSON" => json = Some(chunk),
             b"BIN\0" => bin = Some(chunk.to_vec()),
             _ => {}
         }
-        off += 8 + len;
+        off = next_off;
     }
     let json = json.ok_or_else(|| err("missing JSON chunk"))?;
     let doc: Value = serde_json::from_slice(json)?;
@@ -103,12 +104,29 @@ fn mesh_body(doc: &Value, bufs: &[Vec<u8>], mi: usize, world: DMat4, name: Strin
         }
         let nv = pos.len() / 3;
         let idx: Vec<u32> = match p["indices"].as_u64() {
-            Some(ia) => read_accessor(doc, bufs, ia as usize)?.0.iter().map(|&x| x as u32).collect(),
-            None => (0..nv as u32).collect(),
+            Some(ia) => {
+                let ia_usize = usize::try_from(ia).map_err(|_| err("index accessor missing"))?;
+                let ct = doc["accessors"].get(ia_usize).and_then(|a| a["componentType"].as_u64()).unwrap_or(0);
+                if !matches!(ct, 5121 | 5123 | 5125) {
+                    return Err(err("index componentType must be unsigned integer"));
+                }
+                let (vals, inc) = read_accessor(doc, bufs, ia_usize)?;
+                if inc != 1 {
+                    return Err(err("index accessor must be SCALAR"));
+                }
+                let mut out = Vec::with_capacity(vals.len());
+                for &x in &vals {
+                    if !x.is_finite() || x < 0.0 || (x as usize) >= nv {
+                        return Err(err("index out of range"));
+                    }
+                    out.push(x as u32);
+                }
+                out
+            }
+            None => (0..u32::try_from(nv).map_err(|_| err("too many vertices"))?).collect(),
         };
-        if idx.iter().any(|&i| i as usize >= nv) {
-            return Err(err("index out of range"));
-        }
+        let total_verts = mesh.positions.len().checked_add(nv).ok_or_else(|| err("too many vertices"))?;
+        let _ = u32::try_from(total_verts).map_err(|_| err("too many vertices"))?;
         let off = mesh.positions.len() as u32;
         mesh.positions.extend(pos.as_chunks::<3>().0.iter().map(|c| tf.transform_point3(DVec3::new(c[0], c[1], c[2]))));
         for t in triangles_from(mode, &idx) {

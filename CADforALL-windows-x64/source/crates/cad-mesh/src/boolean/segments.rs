@@ -9,10 +9,13 @@ use crate::topology::{edge_key, EdgeKey};
 /// Registers `p` on every edge it lies on (edges of `tris` for vertices).
 pub fn register(ctx: &mut Ctx, p: Pt, tris: &[u32]) {
     let mut edges: Vec<EdgeKey> = Vec::new();
+    if let Some(known) = ctx.pt_edges.get(&p.id) {
+        edges.extend(known.iter().copied());
+    }
     match p.key {
         PKey::V(_) => {
             for &t in tris {
-                let on = ctx.point_edges(&p.key, t);
+                let on = ctx.point_edges_pt(p, t);
                 let v = ctx.tris[t as usize];
                 for k in 0..3 {
                     let (a, b) = (v[k], v[(k + 1) % 3]);
@@ -29,6 +32,9 @@ pub fn register(ctx: &mut Ctx, p: Pt, tris: &[u32]) {
         }
     }
     for e in edges {
+        if p.id == e.0 || p.id == e.1 {
+            continue;
+        }
         let list = ctx.edge_pts.entry(e).or_default();
         if !list.contains(&p.id) {
             list.push(p.id);
@@ -41,8 +47,8 @@ pub fn add_segment(ctx: &mut Ctx, p: Pt, q: Pt, ta: u32, tb: u32) {
     register(ctx, p, &[ta, tb]);
     register(ctx, q, &[ta, tb]);
     for t in [ta, tb] {
-        let ep = ctx.point_edges(&p.key, t);
-        let eq = ctx.point_edges(&q.key, t);
+        let ep = ctx.point_edges_pt(p, t);
+        let eq = ctx.point_edges_pt(q, t);
         if let Some(k) = (0..3).find(|&k| ep[k] && eq[k]) {
             let e = ctx.tri_edge(t, k);
             ctx.edge_marks.push((e, p.id, q.id));

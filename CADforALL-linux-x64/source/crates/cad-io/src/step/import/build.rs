@@ -19,6 +19,10 @@ fn ints(v: Option<&Value>) -> Vec<i64> {
 }
 
 impl<'a> Builder<'a> {
+    pub fn with_units(&self, u: Units) -> Builder<'a> {
+        Builder { f: self.f, u }
+    }
+
     pub fn get(&self, v: Option<&Value>) -> Option<&'a Entity> {
         self.f.deref(v?)
     }
@@ -103,8 +107,11 @@ impl<'a> Builder<'a> {
             Some(a) if e.is_complex() => (a, 0),
             _ => (e.args(), 1),
         };
-        let degree = base.get(off)?.as_int()? as usize;
+        let degree = usize::try_from(base.get(off)?.as_int()?).ok().filter(|&d| (1..=64).contains(&d))?;
         let pts = self.control_points(base.get(off + 1))?;
+        if pts.len() <= degree || pts.len() > 100_000 {
+            return None;
+        }
         let closed_flag = base.get(off + 3).and_then(|v| v.as_bool()).unwrap_or(false);
         let kind = e.parts.iter().map(|p| p.0.as_str()).find(|k| k.contains("UNIFORM") || k.starts_with("BEZIER")).unwrap_or("");
         let knots = if let Some(k) = e.part("B_SPLINE_CURVE_WITH_KNOTS").filter(|_| e.is_complex()) {
@@ -160,10 +167,13 @@ impl<'a> Builder<'a> {
             Some(a) if e.is_complex() => (a, 0),
             _ => (e.args(), 1),
         };
-        let du = base.get(off)?.as_int()? as usize;
-        let dv = base.get(off + 1)?.as_int()? as usize;
+        let du = usize::try_from(base.get(off)?.as_int()?).ok().filter(|&d| (1..=64).contains(&d))?;
+        let dv = usize::try_from(base.get(off + 1)?.as_int()?).ok().filter(|&d| (1..=64).contains(&d))?;
         let rows: Vec<Vec<DVec3>> = base.get(off + 2)?.as_list()?.iter().map(|r| self.control_points(Some(r))).collect::<Option<_>>()?;
         let (nu, nv) = (rows.len(), rows.first()?.len());
+        if nu <= du || nv <= dv || nu.saturating_mul(nv) > 100_000 {
+            return None;
+        }
         let kind = e.parts.iter().map(|p| p.0.as_str()).find(|k| k.contains("UNIFORM") || k.starts_with("BEZIER")).unwrap_or("");
         let gen_kind = if kind.starts_with("UNIFORM") { "UNIFORM" } else { "CLAMPED" };
         let (ku, kv) = if let Some(k) = e.part("B_SPLINE_SURFACE_WITH_KNOTS").filter(|_| e.is_complex()) {

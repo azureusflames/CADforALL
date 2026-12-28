@@ -26,11 +26,20 @@ pub fn feature_of(spec: &PartSpec) -> StandardPartFeature {
 }
 
 impl ModelBackend {
+    fn active_assembly_has_dialog(&self) -> bool {
+        self.active_kind() == DocKind::Assembly
+            && self.editors.asm_has_dialog(self.active_tab)
+    }
+
     /// `Action::StandardPart`: open the library, or (after "Insert") start
     /// the prefilled dialog. None = not handled here.
     pub(crate) fn standard_part_action(&mut self, a: Action, ctx: &mut BackendCtx) -> Option<bool> {
         if a != Action::StandardPart || self.sketch.is_some() || self.dialog.is_some() {
             return None;
+        }
+        if self.active_assembly_has_dialog() {
+            ctx.notify(Notification::info("Finish or cancel the current assembly dialog first"));
+            return Some(true);
         }
         let kind = self.active_kind();
         if kind == DocKind::Drawing {
@@ -69,6 +78,10 @@ impl ModelBackend {
         }
         match self.active_kind() {
             DocKind::Assembly => {
+                if self.active_assembly_has_dialog() {
+                    u.queue.push(AppCommand::Notify(Notification::info("Finish or cancel the current assembly dialog first")));
+                    return;
+                }
                 let Some(spec) = self.parts_lib.pending.take() else { return };
                 let id = ItemId(self.active_tab);
                 match cad_model::parts::insert_into_assembly(&mut self.session, id, &feature_of(&spec), cad_core::DMat4::IDENTITY) {

@@ -16,10 +16,14 @@ pub struct TipRelief {
     pub parabolic: bool,
 }
 
-/// Remove material from the involute above the start diameter. The flank
-/// point at radius r is turned toward the tooth centre by δ(r)/r where
-/// δ = amount · u (linear) or amount · u² (parabolic), u = (r − r_s)/(r_a − r_s).
+/// Remove material from the involute above the start diameter. At radius `r`,
+/// a normal material removal `δ(r)` requires a circumferential shift
+/// `δ(r) / cos(α_r)` where `cos(α_r) = r_b / r`, turning the flank point
+/// toward the tooth centre by `δ(r) / (r · cos(α_r))`.
 pub fn apply_tip_relief(h: &mut HalfFlank, t: &TipRelief) {
+    if !t.amount.is_finite() || !t.start_diameter.is_finite() {
+        return;
+    }
     let rs = t.start_diameter / 2.0;
     let ra = h.tip_radius;
     if t.amount <= 0.0 || rs >= ra {
@@ -34,10 +38,12 @@ pub fn apply_tip_relief(h: &mut HalfFlank, t: &TipRelief) {
         }
         let u = ((r - rs) / (ra - rs)).clamp(0.0, 1.0);
         let d = t.amount * if t.parabolic { u * u } else { u };
-        // Tangential shift ≈ normal removal / cos(local pressure angle)…
-        // the normal shift is what is specified, so divide by the cosine of
-        // the angle between the flank normal and the tangential direction.
-        let ang = p.y.atan2(p.x) - d / r;
+        let cos_alpha_r = if h.base_radius > 0.0 && h.base_radius <= r {
+            (h.base_radius / r).max(0.1)
+        } else {
+            1.0
+        };
+        let ang = p.y.atan2(p.x) - d / (r * cos_alpha_r);
         *p = DVec2::new(r * ang.cos(), r * ang.sin());
     }
 }
@@ -72,10 +78,8 @@ pub fn round_tip(flank: &[DVec2], tip_radius: f64, rho: f64) -> Option<(Vec<DVec
         let mut best = (f64::INFINITY, 0, DVec2::ZERO);
         for i in 1..flank.len() {
             let (a, b) = (flank[i - 1], flank[i]);
-            let ab = b - a;
-            let t = ((c - a).dot(ab) / ab.length_squared().max(1e-300)).clamp(0.0, 1.0);
-            let q = a + ab * t;
-            let d = (q - c).length();
+            let (d, t) = cad_core::point_segment_2d(c, a, b);
+            let q = a + (b - a) * t;
             if d < best.0 {
                 best = (d, i, q);
             }
@@ -106,11 +110,7 @@ fn fitting_radius(flank: &[DVec2], tip_radius: f64, rho: f64) -> f64 {
     let dist = |c: DVec2| {
         flank
             .windows(2)
-            .map(|w| {
-                let ab = w[1] - w[0];
-                let t = ((c - w[0]).dot(ab) / ab.length_squared().max(1e-300)).clamp(0.0, 1.0);
-                (w[0] + ab * t - c).length()
-            })
+            .map(|w| cad_core::point_segment_distance_2d(c, w[0], w[1]))
             .fold(f64::INFINITY, f64::min)
     };
     let fits = |r: f64| dist(DVec2::new(tip_radius - r, 0.0)) >= r;
@@ -142,7 +142,9 @@ mod tests {
         let after = h.tip();
         assert!((after.length() - 26.0).abs() < 1e-9);
         let arc = (before.y.atan2(before.x) - after.y.atan2(after.x)) * 26.0;
-        assert!((arc - 0.02).abs() < 1e-9, "{arc}");
+        let cos_alpha_tip = h.base_radius / 26.0;
+        let normal_removed = arc * cos_alpha_tip;
+        assert!((normal_removed - 0.02).abs() < 1e-9, "normal={normal_removed}, arc={arc}");
         // Below the start diameter nothing moves.
         let h0 = half();
         let p0 = h0.involute[2];

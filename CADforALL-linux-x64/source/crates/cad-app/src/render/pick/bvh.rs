@@ -65,7 +65,7 @@ impl Bvh {
         let axis = if ext.x >= ext.y && ext.x >= ext.z { 0 } else if ext.y >= ext.z { 1 } else { 2 };
         let mid = (start + end) / 2;
         self.tris[start..end].select_nth_unstable_by(mid - start, |a, b| {
-            cent[*a as usize][axis].partial_cmp(&cent[*b as usize][axis]).unwrap_or(std::cmp::Ordering::Equal)
+            cent[*a as usize][axis].total_cmp(&cent[*b as usize][axis])
         });
         let l = self.build_node(mesh, cent, start, mid);
         let r = self.build_node(mesh, cent, mid, end);
@@ -118,7 +118,7 @@ mod tests {
                 let [a, b, c] = mesh.triangle(i);
                 ray_triangle(o, d, a, b, c).map(|t| (t, i))
             })
-            .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap())
+            .min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
     #[test]

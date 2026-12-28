@@ -23,7 +23,7 @@ impl Ctx<'_> {
     pub fn offset_face(&mut self, a: OffsetFace) -> CmdResult<Value> {
         let faces = self.select_faces(&a.faces)?;
         self.eval_length(&a.distance)?;
-        self.face_edit(faces, FaceEditOp::Offset { distance: Expr::new(a.distance.expr()) }, a.name, a.keep_on_error)
+        self.face_edit(faces, FaceEditOp::Offset { distance: a.distance.to_expr() }, a.name, a.keep_on_error)
     }
 
     pub fn move_face(&mut self, a: MoveFace) -> CmdResult<Value> {
@@ -33,14 +33,16 @@ impl Ctx<'_> {
                 for q in t {
                     self.eval_length(q)?;
                 }
-                [Expr::new(t[0].expr()), Expr::new(t[1].expr()), Expr::new(t[2].expr())]
+                [t[0].to_expr(), t[1].to_expr(), t[2].to_expr()]
             }
             None => [Expr::new("0 mm"), Expr::new("0 mm"), Expr::new("0 mm")],
         };
         let rotate = match (&a.axis, &a.angle) {
             (Some(ax), Some(an)) => {
                 self.eval_angle(an)?;
-                Some((self.axis_spec(ax, None)?, Expr::new(an.expr())))
+                let (axis, neg) = self.axis_spec_signed(ax, None)?;
+                let ang_expr = if neg { format!("-({})", an.expr()) } else { an.expr() };
+                Some((axis, Expr::new(ang_expr)))
             }
             (None, None) => None,
             _ => return Err(CmdError::bad("give both \"axis\" and \"angle\" to rotate")),
@@ -62,7 +64,7 @@ impl Ctx<'_> {
         let offset = match &a.offset {
             Some(q) => {
                 self.eval_length(q)?;
-                Expr::new(q.expr())
+                q.to_expr()
             }
             None => Expr::new("0 mm"),
         };
@@ -76,6 +78,6 @@ impl Ctx<'_> {
             None => cad_model::PlaneRef::Top,
         };
         self.eval_angle(&a.angle)?;
-        self.face_edit(faces, FaceEditOp::Draft { neutral, angle: Expr::new(a.angle.expr()), flip: a.flip }, a.name, a.keep_on_error)
+        self.face_edit(faces, FaceEditOp::Draft { neutral, angle: a.angle.to_expr(), flip: a.flip }, a.name, a.keep_on_error)
     }
 }

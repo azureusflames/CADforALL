@@ -19,6 +19,16 @@ impl Qty {
             Qty::Text(s) => s.trim().to_string(),
         }
     }
+
+    /// Convert directly into a [`cad_model::Expr`].
+    pub fn to_expr(&self) -> cad_model::Expr {
+        cad_model::Expr::new(self.expr())
+    }
+
+    /// Convert an optional [`Qty`] into a [`cad_model::Expr`] (empty when `None`).
+    pub fn opt_expr(q: &Option<Self>) -> cad_model::Expr {
+        q.as_ref().map(Self::to_expr).unwrap_or_default()
+    }
 }
 
 impl From<&str> for Qty {

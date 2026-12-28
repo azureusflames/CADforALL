@@ -14,7 +14,9 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const MAX_LINE: usize = 64 << 20;
+const MAX_LINE: usize = 16 << 20;
+const AUTH_TIMEOUT: Duration = Duration::from_secs(15);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(300);
 
 type Waker = Arc<Mutex<Option<Box<dyn Fn() + Send + Sync>>>>;
@@ -38,13 +40,17 @@ fn unauthorized() -> String {
 
 fn read_line(r: &mut BufReader<TcpStream>) -> Option<String> {
     let mut s = String::new();
-    match r.by_ref().take(MAX_LINE as u64).read_line(&mut s) {
+    match r.by_ref().take((MAX_LINE + 1) as u64).read_line(&mut s) {
         Ok(0) | Err(_) => None,
+        // Reject unbounded lines without a terminating newline rather than processing a truncated prefix.
+        Ok(_) if s.len() > MAX_LINE && !s.ends_with('\n') => None,
         Ok(_) => Some(s.trim_end_matches(['\r', '\n']).to_string()),
     }
 }
 
 fn handle_conn(stream: TcpStream, token: String, tx: Sender<Request>, stop: Arc<AtomicBool>, waker: Waker) {
+    let _ = stream.set_read_timeout(Some(AUTH_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
     let Ok(mut out) = stream.try_clone() else { return };
     let mut rd = BufReader::new(stream);
     let Some(first) = read_line(&mut rd) else { return };
@@ -53,6 +59,8 @@ fn handle_conn(stream: TcpStream, token: String, tx: Sender<Request>, stop: Arc<
         let _ = writeln!(out, "{}", unauthorized());
         return;
     }
+    // Authenticated idle clients (e.g. MCP sessions) may wait arbitrarily between tool calls.
+    let _ = rd.get_ref().set_read_timeout(None);
     let hello = json!({"ok": true, "result": {"authenticated": true, "protocol": crate::PROTOCOL_VERSION}});
     if writeln!(out, "{hello}").is_err() {
         return;

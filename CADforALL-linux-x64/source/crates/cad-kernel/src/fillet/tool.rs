@@ -4,7 +4,7 @@
 use super::section::{section, Profile};
 use super::station::Chain;
 use crate::error::{KResult, KernelError};
-use crate::solid::FaceDef;
+use crate::solid::{FaceDef, Solid};
 use cad_core::{Axis, DVec3, FaceTag, Plane, Role};
 use cad_geom::{Curve3, NurbsSurface, Surface};
 use cad_mesh::Mesh;
@@ -38,17 +38,17 @@ pub fn arc_segments(size: f64, r: f64, angle: f64) -> usize {
     crate::tess::TessParams::for_size(size).arc_segments(r, PI - angle).max(2)
 }
 
-pub fn build_tool(s: &crate::solid::Solid, chain: &Chain, spec: &ToolSpec) -> KResult<ToolPiece> {
-    let segs = spec.segs;
-    let delta = spec.delta;
-    let mut secs: Vec<Vec<DVec3>> = Vec::new();
-    let mut centers: Vec<DVec3> = Vec::new();
-    let mut owners: Vec<usize> = Vec::new();
+type SampledChain = (Vec<Vec<DVec3>>, Vec<DVec3>, Vec<usize>, [(Vec<DVec3>, DVec3); 2]);
+
+fn sample_chain_sections(chain: &Chain, spec: &ToolSpec) -> KResult<SampledChain> {
+    let mut secs: Vec<Vec<DVec3>> = Vec::with_capacity(chain.stations.len() + 2);
+    let mut centers: Vec<DVec3> = Vec::with_capacity(chain.stations.len() + 2);
+    let mut owners: Vec<usize> = Vec::with_capacity(chain.stations.len() + 2);
     for (i, st) in chain.stations.iter().enumerate() {
         if st.angle() > PI - 1e-3 || st.angle() < 1e-3 {
             return Err(KernelError::Failed("edge between tangent faces cannot be filleted".into()));
         }
-        let (p, c) = section(st, spec.profiles[i], segs, delta);
+        let (p, c) = section(st, spec.profiles[i], spec.segs, spec.delta);
         secs.push(p);
         centers.push(c);
         owners.push(st.edge);
@@ -70,23 +70,20 @@ pub fn build_tool(s: &crate::solid::Solid, chain: &Chain, spec: &ToolSpec) -> KR
             owners.push(last.edge);
         }
     }
-    let q = secs[0].len();
-    let ns = secs.len();
-    if ns < 2 {
+    if secs.len() < 2 {
         return Err(KernelError::Failed("edge too short".into()));
     }
+    Ok((secs, centers, owners, end_sections))
+}
+
+fn tool_face_defs(s: &Solid, chain: &Chain, spec: &ToolSpec, secs: &[Vec<DVec3>], centers: &[DVec3], owners: &[usize]) -> (Vec<FaceDef>, u32) {
     let constant = spec.profiles.iter().all(|p| *p == spec.profiles[0]);
-    // Faces: one new face per chain edge, then aux strips (sub 1..4) and caps (5, 6).
     let chain_id = s.edges[chain.edges[0]].tag.hash64();
     let mut defs: Vec<FaceDef> = chain
         .edges
         .iter()
         .map(|&e| {
-            let surf = if constant {
-                new_surface(s, e, &secs, &centers, &owners, spec.profiles[0])
-            } else {
-                grid_surface(e, &secs, &owners)
-            };
+            let surf = if constant { new_surface(s, e, secs, centers, owners, spec.profiles[0]) } else { grid_surface(e, secs, owners) };
             FaceDef::new(FaceTag::new(spec.feature, spec.role, s.edges[e].tag.hash64(), 0), surf)
         })
         .collect();
@@ -94,13 +91,19 @@ pub fn build_tool(s: &crate::solid::Solid, chain: &Chain, spec: &ToolSpec) -> KR
     for sub in 1..=4 {
         defs.push(FaceDef::new(FaceTag::new(spec.feature, spec.role, chain_id, 1000 + sub), Surface::Faceted));
     }
+    let (ns, q) = (secs.len(), secs[0].len());
     for (sub, k) in [(5u32, 0usize), (6, ns - 1)] {
         let n = (secs[k][2] - secs[k][0]).cross(secs[k][q - 1] - secs[k][0]);
         let surf = Surface::Plane(Plane::from_normal(secs[k][0], n.normalize_or(DVec3::Z)));
         defs.push(FaceDef::new(FaceTag::new(spec.feature, spec.role, chain_id, 1000 + sub), surf));
     }
+    (defs, aux0)
+}
+
+fn tessellate_tool_mesh(chain: &Chain, secs: &[Vec<DVec3>], owners: &[usize], aux0: u32, open: [bool; 2]) -> Mesh {
+    let (ns, q) = (secs.len(), secs[0].len());
     let strip_face = |j: usize, owner: usize| -> u32 {
-        let arc_end = q - 2; // index of B
+        let arc_end = q - 2;
         if (2..arc_end).contains(&j) {
             chain.edges.iter().position(|&e| e == owner).unwrap_or(0) as u32
         } else {
@@ -113,7 +116,7 @@ pub fn build_tool(s: &crate::solid::Solid, chain: &Chain, spec: &ToolSpec) -> KR
         }
     };
     let mut m = Mesh::new();
-    for sec in &secs {
+    for sec in secs {
         m.positions.extend_from_slice(sec);
     }
     let idx = |i: usize, j: usize| (i * q + j) as u32;
@@ -140,34 +143,46 @@ pub fn build_tool(s: &crate::solid::Solid, chain: &Chain, spec: &ToolSpec) -> KR
             t.swap(1, 2);
         }
     }
-    // Drop caps of open ends.
-    let drop: Vec<u32> = [(spec.open[0], aux0 + 4), (spec.open[1], aux0 + 5)].iter().filter(|x| x.0).map(|x| x.1).collect();
+    let drop: Vec<u32> = [(open[0], aux0 + 4), (open[1], aux0 + 5)].iter().filter(|x| x.0).map(|x| x.1).collect();
     if !drop.is_empty() {
         let keep: Vec<usize> = (0..m.triangles.len()).filter(|&i| !drop.contains(&m.face_ids[i])).collect();
         m.triangles = keep.iter().map(|&i| m.triangles[i]).collect();
         m.face_ids = keep.iter().map(|&i| m.face_ids[i]).collect();
     }
-    Ok(ToolPiece { defs, mesh: m, end_sections })
+    m
+}
+
+pub fn build_tool(s: &Solid, chain: &Chain, spec: &ToolSpec) -> KResult<ToolPiece> {
+    let (secs, centers, owners, end_sections) = sample_chain_sections(chain, spec)?;
+    let (defs, aux0) = tool_face_defs(s, chain, spec, &secs, &centers, &owners);
+    let mesh = tessellate_tool_mesh(chain, &secs, &owners, aux0, spec.open);
+    Ok(ToolPiece { defs, mesh, end_sections })
 }
 
 /// Fitted grid surface of the new face along edge `e` (variable sections).
 fn grid_surface(e: usize, secs: &[Vec<DVec3>], owners: &[usize]) -> Surface {
     let q = secs[0].len();
-    let rows: Vec<Vec<DVec3>> = (0..secs.len()).filter(|&i| owners[i] == e).map(|i| secs[i][2..q - 1].to_vec()).collect();
+    let ns = secs.len();
+    let mut idxs: Vec<usize> = (0..ns).filter(|&i| owners[i] == e).collect();
+    if let Some(&last) = idxs.last()
+        && last + 1 < ns
+        && !idxs.contains(&(last + 1))
+    {
+        idxs.push(last + 1);
+    }
+    let rows: Vec<Vec<DVec3>> = idxs.into_iter().map(|i| secs[i][2..q - 1].to_vec()).collect();
     if rows.len() < 2 { Surface::Faceted } else { Surface::Nurbs(NurbsSurface::from_grid_bilinear(&rows)) }
 }
 
 /// Exact surface of the new face along edge `e` where recognisable.
-fn new_surface(s: &crate::solid::Solid, e: usize, secs: &[Vec<DVec3>], centers: &[DVec3], owners: &[usize], prof: Profile) -> Surface {
+fn new_surface(s: &Solid, e: usize, secs: &[Vec<DVec3>], centers: &[DVec3], owners: &[usize], prof: Profile) -> Surface {
     let ed = &s.edges[e];
     let Some(i0) = owners.iter().position(|&o| o == e) else { return Surface::Faceted };
     let planar = ed.faces.iter().all(|&f| matches!(s.faces[f].surface, Surface::Plane(_)));
     let q = secs[0].len();
     let (a, b) = (secs[i0][2], secs[i0][q - 2]);
     match (&ed.curve, prof) {
-        (Curve3::Line { a: p, b: p2 }, Profile::Round(r)) if planar => {
-            Surface::cylinder(Axis::new(centers[i0], *p2 - *p), r)
-        }
+        (Curve3::Line { a: p, b: p2 }, Profile::Round(r)) if planar => Surface::cylinder(Axis::new(centers[i0], *p2 - *p), r),
         (Curve3::Line { a: p, b: p2 }, Profile::Flat(..)) if planar => {
             let d = *p2 - *p;
             Surface::Plane(Plane::new(a, (b - a).cross(d), b - a))

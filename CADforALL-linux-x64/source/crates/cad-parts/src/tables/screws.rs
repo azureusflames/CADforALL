@@ -150,5 +150,5 @@ pub fn threaded_length(b: f64, d: f64, l: f64) -> f64 {
 }
 
 pub fn find(table: &[ScrewRow], size: &str) -> Option<ScrewRow> {
-    table.iter().copied().find(|r| r.size.eq_ignore_ascii_case(size.trim()))
+    super::find_row(table, size, |r| r.size)
 }

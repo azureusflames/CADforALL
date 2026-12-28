@@ -74,6 +74,9 @@ pub(crate) fn apply_changes(s: &Solid, changes: &BTreeMap<usize, FaceChange>) ->
         if let Some(surf) = &ch.surface {
             edit.surfaces[*f] = surf.clone();
         }
+        if let Guess::Rigid(m) = ch.guess {
+            edit.face_motion[*f] = Some(m);
+        }
     }
     let size = size_of(s);
     let tol = size * 1e-10;

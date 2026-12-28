@@ -43,13 +43,17 @@ struct Hob {
 
 impl Hob {
     fn new(s: &GearSpec) -> Hob {
-        let hob = GearSpec { backlash: 0.0, ..s.clone() };
+        // Widening the hob cutter by +backlash thins the wheel teeth by backlash/2
+        // (matching `GearDims::tooth_thickness`); radial profile shift moves the
+        // cutter outward by +x*m relative to the wheel axis.
+        let hob = GearSpec { backlash: -s.backlash, ..s.clone() };
         let prof = worm_axial_profile(&hob);
         let r1 = s.worm_pitch_diameter() / 2.0;
         let (ha, hf) = (s.addendum * s.module, s.dedendum * s.module);
+        let shift = s.profile_shift * s.module;
         // profile points: (-p/2, rf) (-root, rf) (-crest, ra) (crest, ra) (root, rf) (p/2, rf)
         Hob {
-            a: worm_center_distance(s),
+            a: worm_center_distance(s) + shift,
             r2: s.module * s.teeth as f64 / 2.0,
             lead: std::f64::consts::PI * s.module * s.starts.max(1) as f64,
             hand: s.hand.sign(),
@@ -57,7 +61,7 @@ impl Hob {
             rf: r1 - hf,
             wc: prof.points[3].0,
             wr: prof.points[4].0,
-            tip_cap: s.module * s.teeth as f64 / 2.0 + (s.addendum + 0.5) * s.module,
+            tip_cap: s.module * s.teeth as f64 / 2.0 + (s.addendum + s.profile_shift + 0.5) * s.module,
             m: s.module,
         }
     }
@@ -164,11 +168,34 @@ fn arc_pts(r: f64, a0: f64, a1: f64, n: usize) -> Vec<DVec2> {
 fn slice(h: &Hob, s: &GearSpec, c: f64) -> MResult<(Vec<DVec2>, Vec<u64>)> {
     let z = s.teeth;
     let pitch = TAU / z as f64;
-    let r_tip = throat_limit(s, c).min(h.tip_cap);
-    let right = h.flank(c, 1.0, r_tip);
-    let left = h.flank(c, -1.0, r_tip);
+    let shift = s.profile_shift * s.module;
+    let r_tip = (throat_limit(s, c) + shift).min(h.tip_cap);
+    let mut right = h.flank(c, 1.0, r_tip);
+    let mut left = h.flank(c, -1.0, r_tip);
     if right.len() < 3 || left.len() < 3 {
         return invalid("worm wheel slice could not be generated");
+    }
+    if let Some(tr) = &s.tip_relief {
+        let rs = tr.start_diameter / 2.0;
+        if tr.amount > 0.0 && rs < r_tip {
+            // Widen tooth space 0 (centered on +Y): right flank (θ < π/2) rotates CW (-1),
+            // left flank (θ > π/2) rotates CCW (+1), removing normal material `d` from the tooth tips.
+            for (flank, dir) in [(&mut right, -1.0f64), (&mut left, 1.0f64)] {
+                let orig = flank.clone();
+                let n = orig.len();
+                for (i, p) in flank.iter_mut().enumerate() {
+                    let r = p.length();
+                    if r > rs {
+                        let u = ((r - rs) / (r_tip - rs)).clamp(0.0, 1.0);
+                        let d = tr.amount * if tr.parabolic { u * u } else { u };
+                        let t = (orig[(i + 1).min(n - 1)] - orig[i.saturating_sub(1)]).normalize_or_zero();
+                        let cos_a = t.dot(*p / r).abs().clamp(0.2, 1.0);
+                        let a = p.y.atan2(p.x) + dir * (d / (r * cos_a));
+                        *p = DVec2::new(r * a.cos(), r * a.sin());
+                    }
+                }
+            }
+        }
     }
     // Tooth between space 0's right flank and space −1's left flank: stop
     // both at their intersection when the tooth is pointed.
@@ -252,7 +279,7 @@ fn trim_radius(p: &[DVec2], r: f64) -> Vec<DVec2> {
 }
 
 /// Build the hobbed worm wheel (see the module docs for the frame).
-pub fn hobbed_worm_wheel(feature: u64, s: &GearSpec, tol: Tol) -> MResult<Solid> {
+pub fn hobbed_worm_wheel(feature: u64, s: &GearSpec, tol: Tol, with_bore: bool) -> MResult<Solid> {
     let h = Hob::new(s);
     let w = s.face_width;
     if w / 2.0 >= 0.95 * h.rf {
@@ -267,13 +294,64 @@ pub fn hobbed_worm_wheel(feature: u64, s: &GearSpec, tol: Tol) -> MResult<Solid>
         outlines.push(p);
         labels = l;
     }
-    // Sample the bore as a hole (clockwise) inside a dummy outer circle.
-    let holes = match bore_loop(&s.bore)? {
-        Some(l) => {
-            let big = cad_geom::Loop2 { segments: vec![cad_geom::Segment2 { curve: cad_geom::Curve2::Circle { center: DVec2::ZERO, radius: 1e6 }, source: 0 }] };
-            sample(&Region2 { outer: big, holes: vec![l] }, tol)?.split_off(1)
+    // Sample the bore as a hole (clockwise) inside a dummy outer circle unless `add_hub` will cut it.
+    let holes = if with_bore {
+        match bore_loop(&s.bore)? {
+            Some(l) => {
+                let big = cad_geom::Loop2 {
+                    segments: vec![cad_geom::Segment2 { curve: cad_geom::Curve2::Circle { center: DVec2::ZERO, radius: 1e6 }, source: 0 }],
+                };
+                sample(&Region2 { outer: big, holes: vec![l] }, tol)?.split_off(1)
+            }
+            None => Vec::new(),
         }
-        None => Vec::new(),
+    } else {
+        Vec::new()
     };
     loft_solid(feature, &stations, &outlines, &labels, &holes)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::build::build_gear;
+    use crate::{Bore, GearDims, GearSpec, GearType, Hub};
+
+    #[test]
+    fn helical_tooth_thickness_and_worm_wheel_backlash_and_hub_bore() {
+        // Helical profile shift adds `2 * x * m_t * tan(alpha_n)` to transverse tooth thickness `s_t = s_n / cos(beta)`.
+        let h0 = GearSpec { kind: GearType::Helical, helix_angle: 25f64.to_radians(), ..GearSpec::default() };
+        let mut h1 = h0.clone();
+        h1.profile_shift = 0.25;
+        let ds = GearDims::of(&h1).tooth_thickness - GearDims::of(&h0).tooth_thickness;
+        let expected = 2.0 * 0.25 * GearDims::of(&h0).transverse_module * h0.pressure_angle.tan();
+        assert!((ds - expected).abs() < 1e-12, "ds={ds}, expected={expected}");
+
+        // Worm wheel respects backlash (smaller volume) and hub + bore stays watertight.
+        let mut ww = GearSpec {
+            kind: GearType::WormWheel,
+            teeth: 20,
+            module: 2.0,
+            face_width: 8.0,
+            bore: Bore { diameter: 8.0, keyway: None, flat: None, spline: None },
+            hub: Some(Hub { diameter: 18.0, length: 5.0 }),
+            ..GearSpec::default()
+        };
+        let s0 = build_gear(1, &ww).unwrap();
+        assert!(cad_mesh::topology::is_closed(&s0.mesh));
+        let v0 = cad_kernel::mass_properties(&s0, 1.0).volume;
+
+        ww.backlash = 0.15;
+        let s1 = build_gear(2, &ww).unwrap();
+        assert!(cad_mesh::topology::is_closed(&s1.mesh));
+        let v1 = cad_kernel::mass_properties(&s1, 1.0).volume;
+        assert!(v1 < v0 - 5.0, "backlash should reduce worm wheel volume: v0={v0}, v1={v1}");
+
+        // Tip relief must remove material from tooth tips (reducing volume, not increasing it).
+        let mut ww_tr = ww.clone();
+        ww_tr.tip_relief = Some(crate::TipRelief { amount: 0.15, start_diameter: GearDims::of(&ww).pitch_diameter, parabolic: false });
+        let s2 = build_gear(3, &ww_tr).unwrap();
+        assert!(cad_mesh::topology::is_closed(&s2.mesh));
+        let v2 = cad_kernel::mass_properties(&s2, 1.0).volume;
+        assert!(v2 < v1 - 0.5, "tip relief must reduce worm wheel volume: v1={v1}, v2={v2}");
+    }
 }

@@ -1,20 +1,30 @@
 //! Simple hole filling (fan around the loop centroid).
 
-use crate::topology::{boundary_loops, EdgeMap};
+use crate::topology::{boundary_edges, boundary_loops, EdgeMap};
 use crate::Mesh;
 use cad_core::DVec3;
+use std::collections::HashSet;
 
-/// Fills boundary loops with at most `max_edges` edges. Triangles take the
-/// face id of the triangle adjacent to each boundary edge.
+/// Fills closed boundary loops with at most `max_edges` edges. Triangles take
+/// the face id of the triangle adjacent to each boundary edge.
 pub fn fill_holes(mesh: &Mesh, max_edges: usize) -> Mesh {
     let mut m = mesh.clone();
+    if m.face_ids.len() < m.triangles.len() {
+        m.face_ids.resize(m.triangles.len(), 0);
+    }
     let em = EdgeMap::new(mesh);
+    let bset: HashSet<[u32; 2]> = boundary_edges(mesh).into_iter().collect();
     for lp in boundary_loops(mesh) {
         let n = lp.len();
-        if n < 3 || n > max_edges {
+        if n < 3 || n > max_edges || !bset.contains(&[lp[n - 1], lp[0]]) {
             continue;
         }
-        let fid_of = |a: u32, b: u32| em.uses(a, b).first().map(|u| mesh.face_ids[u.0 as usize]).unwrap_or(0);
+        let fid_of = |a: u32, b: u32| {
+            em.uses(a, b)
+                .first()
+                .and_then(|u| mesh.face_ids.get(u.0 as usize).copied())
+                .unwrap_or(0)
+        };
         if n == 3 {
             m.triangles.push([lp[2], lp[1], lp[0]]);
             m.face_ids.push(fid_of(lp[0], lp[1]));

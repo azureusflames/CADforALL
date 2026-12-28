@@ -1,6 +1,7 @@
 //! `extrude`: sketch regions (or planar faces) → solid, with sensible defaults.
 
 use crate::engine::Ctx;
+use crate::protocol::args::Qty;
 use crate::protocol::command::Extrude;
 use crate::protocol::{CmdError, CmdResult};
 use cad_model::feature::{EndCondition, ExtrudeFeature, FeatureKind, OpKind};
@@ -24,8 +25,8 @@ impl Ctx<'_> {
             EndCondition::ThroughAll
         } else if let Some(sel) = &a.up_to {
             let face = self.select_one_face(sel)?;
-            let offset = a.offset.as_ref().map(|q| q.expr()).unwrap_or_else(|| "0 mm".into());
-            EndCondition::UpToFace { face, offset: Expr::new(offset) }
+            let offset = a.offset.as_ref().map_or_else(|| Expr::new("0 mm"), Qty::to_expr);
+            EndCondition::UpToFace { face, offset }
         } else {
             let d = a.depth.as_ref().ok_or_else(|| {
                 CmdError::bad("extrude needs \"depth\" (e.g. \"10 mm\"), \"through_all\": true, or \"up_to\": <face selector>")
@@ -34,12 +35,12 @@ impl Ctx<'_> {
             if v <= 0.0 {
                 return Err(CmdError::invalid("depth must be positive").with_hint("use \"direction\": \"reverse\" to extrude the other way"));
             }
-            if a.symmetric { EndCondition::Symmetric(Expr::new(d.expr())) } else { EndCondition::Blind(Expr::new(d.expr())) }
+            if a.symmetric { EndCondition::Symmetric(d.to_expr()) } else { EndCondition::Blind(d.to_expr()) }
         };
         let mut second = match &a.second_depth {
             Some(q) => {
                 self.eval_length(q)?;
-                Some(EndCondition::Blind(Expr::new(q.expr())))
+                Some(EndCondition::Blind(q.to_expr()))
             }
             None => None,
         };
@@ -55,7 +56,7 @@ impl Ctx<'_> {
                 second = Some(EndCondition::ThroughAll);
             }
         }
-        let def = ExtrudeFeature { regions, faces, end, second, flip, draft: a.draft.as_ref().map(|q| Expr::new(q.expr())), op };
+        let def = ExtrudeFeature { regions, faces, end, second, flip, draft: a.draft.as_ref().map(Qty::to_expr), op };
         let id = self.add_checked(FeatureKind::Extrude(def), a.name, a.keep_on_error)?;
         self.feature_result(id)
     }

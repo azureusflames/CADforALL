@@ -103,20 +103,7 @@ fn circle(p: &[DVec3], closed: bool, tol: f64) -> Option<EdgeGeom> {
     }
     let x = cad_core::any_perpendicular(nrm);
     let y = nrm.cross(x);
-    let mut mm = cad_core::DMat3::ZERO;
-    let mut rhs = DVec3::ZERO;
-    for q in pts {
-        let d = *q - mean;
-        let (u, v) = (d.dot(x), d.dot(y));
-        let row = DVec3::new(u, v, 1.0);
-        mm += cad_core::DMat3::from_cols(row * u, row * v, row);
-        rhs -= row * (u * u + v * v);
-    }
-    if mm.determinant().abs() < 1e-300 {
-        return None;
-    }
-    let sol = mm.inverse() * rhs;
-    let center = mean + x * (-sol.x / 2.0) + y * (-sol.y / 2.0);
+    let center = crate::solid::fit::kasa(pts, mean, x, y)?;
     let r = pts.iter().map(|q| (*q - center).length()).sum::<f64>() / m as f64;
     if !r.is_finite() || pts.iter().any(|q| ((*q - center).length() - r).abs() > tol * 0.5) {
         return None;

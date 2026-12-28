@@ -20,8 +20,12 @@ pub fn interferes(a: &Mesh, b: &Mesh) -> bool {
     if surfaces_intersect(a, b) {
         return true;
     }
-    super::point_in_mesh(b, a.positions[a.triangles[0][0] as usize])
-        || super::point_in_mesh(a, b.positions[b.triangles[0][0] as usize])
+    crate::topology::connected_components(a)
+        .iter()
+        .any(|c| super::point_in_mesh(b, a.positions[a.triangles[c[0] as usize][0] as usize]))
+        || crate::topology::connected_components(b)
+            .iter()
+            .any(|c| super::point_in_mesh(a, b.positions[b.triangles[c[0] as usize][0] as usize]))
 }
 
 /// Volume of the overlap of two closed solids (0 if they only touch).

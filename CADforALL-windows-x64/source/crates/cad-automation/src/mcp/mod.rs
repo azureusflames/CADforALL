@@ -65,15 +65,31 @@ impl Server {
     /// Handle one JSON-RPC message; `None` for notifications.
     pub fn handle(&mut self, backend: &mut dyn Backend, msg: &Value) -> Option<Value> {
         if let Some(batch) = msg.as_array() {
+            if batch.is_empty() {
+                return Some(rpc_err(&Value::Null, -32600, "invalid request: empty batch", None));
+            }
             let out: Vec<Value> = batch.iter().filter_map(|m| self.handle(backend, m)).collect();
             return (!out.is_empty()).then_some(Value::Array(out));
         }
-        let method = msg.get("method").and_then(|m| m.as_str());
-        let id = msg.get("id").cloned();
+        let Some(obj) = msg.as_object() else {
+            return Some(rpc_err(&Value::Null, -32600, "invalid request: expected JSON object", None));
+        };
+        let err_id = obj.get("id").cloned().unwrap_or(Value::Null);
+        if let Some(jv) = obj.get("jsonrpc")
+            && jv.as_str() != Some("2.0")
+        {
+            return Some(rpc_err(&err_id, -32600, "invalid request: jsonrpc must be \"2.0\"", None));
+        }
+        let method = match obj.get("method") {
+            Some(Value::String(m)) if !m.is_empty() => Some(m.as_str()),
+            Some(_) => return Some(rpc_err(&err_id, -32600, "invalid request: method must be a non-empty string", None)),
+            None => None,
+        };
+        let id = obj.get("id").cloned();
         let (Some(method), Some(id)) = (method, id) else {
-            // Notifications (initialized, cancelled, …) and stray responses need no answer.
-            if method.is_none() && msg.get("id").is_some() && msg.get("result").is_none() && msg.get("error").is_none() {
-                return Some(rpc_err(&msg["id"], -32600, "invalid request: missing method", None));
+            // Stray responses (containing result or error) and valid notifications (method + no id) need no answer.
+            if method.is_none() && obj.get("result").is_none() && obj.get("error").is_none() {
+                return Some(rpc_err(&err_id, -32600, "invalid request: missing method", None));
             }
             return None;
         };

@@ -13,10 +13,6 @@ use cad_model::regen::Evaluator;
 use cad_model::Expr;
 use serde_json::{json, Value};
 
-fn ex(q: &Qty) -> Expr {
-    Expr::new(q.expr())
-}
-
 pub fn parse_hand(s: Option<&str>) -> CmdResult<Hand> {
     match s.map(|s| s.trim().to_ascii_lowercase()) {
         None => Ok(Hand::Right),
@@ -40,14 +36,14 @@ impl Ctx<'_> {
         }
         let set = |dst: &mut Expr, q: &Option<Qty>| {
             if let Some(q) = q {
-                *dst = ex(q);
+                *dst = q.to_expr();
             }
         };
         set(&mut g.teeth, &a.teeth);
         match (&a.module, &a.diametral_pitch) {
             (Some(_), Some(_)) => return Err(CmdError::bad("give either module or diametral_pitch, not both")),
-            (Some(m), None) => g.size = GearSize::Module(ex(m)),
-            (None, Some(p)) => g.size = GearSize::DiametralPitch(ex(p)),
+            (Some(m), None) => g.size = GearSize::Module(m.to_expr()),
+            (None, Some(p)) => g.size = GearSize::DiametralPitch(p.to_expr()),
             (None, None) => {}
         }
         set(&mut g.pressure_angle, &a.pressure_angle);
@@ -66,12 +62,12 @@ impl Ctx<'_> {
         if a.key_width.is_some() || a.key_depth.is_some() {
             let (w, d) = (a.key_width.as_ref(), a.key_depth.as_ref());
             let (Some(w), Some(d)) = (w, d) else { return Err(CmdError::bad("give both key_width and key_depth (or neither for DIN 6885)")) };
-            g.key = Some(KeyOverride { width: ex(w), depth: ex(d) });
+            g.key = Some(KeyOverride { width: w.to_expr(), depth: d.to_expr() });
             g.keyed = true;
         }
-        g.flat = a.flat.as_ref().map(ex);
+        g.flat = a.flat.as_ref().map(Qty::to_expr);
         match (&a.hub_diameter, &a.hub_length) {
-            (Some(d), Some(l)) => g.hub = Some(GearHub { diameter: ex(d), length: ex(l) }),
+            (Some(d), Some(l)) => g.hub = Some(GearHub { diameter: d.to_expr(), length: l.to_expr() }),
             (None, None) => {}
             _ => return Err(CmdError::bad("give both hub_diameter and hub_length")),
         }
@@ -88,7 +84,7 @@ impl Ctx<'_> {
                 Some(s) if s == "parabolic" => true,
                 Some(s) => return Err(CmdError::bad(format!("unknown tip_relief_type \"{s}\"")).with_hint("linear or parabolic")),
             };
-            g.tip_relief = Some(TipReliefDef { amount: ex(amount), start_diameter: a.tip_relief_start.as_ref().map(ex).unwrap_or_default(), parabolic });
+            g.tip_relief = Some(TipReliefDef { amount: amount.to_expr(), start_diameter: Qty::opt_expr(&a.tip_relief_start), parabolic });
         }
         if let Some(name) = &a.spline {
             let found = cad_mech::gear::spline::find_spline(name).ok_or_else(|| {
@@ -102,7 +98,7 @@ impl Ctx<'_> {
             PlaneOut::NewPlane(_) => return Err(CmdError::bad("use \"offset\" with Top/Front/Right or a face; offset planes are not supported here")),
         };
         if let Some([x, y]) = &a.position {
-            g.position = [ex(x), ex(y)];
+            g.position = [x.to_expr(), y.to_expr()];
         }
         set(&mut g.offset, &a.offset);
         set(&mut g.rotation, &a.rotation);
@@ -153,7 +149,7 @@ impl Ctx<'_> {
         let g = self.gear_definition(&a)?;
         let wl = a.worm_length.as_ref().map(|q| self.eval_length(q)).transpose()?;
         let dims = self.gear_dims_json(&g, wl)?;
-        let id = self.add_checked(FeatureKind::Gear(g), a.name, a.keep_on_error)?;
+        let id = self.add_checked(FeatureKind::Gear(Box::new(g)), a.name, a.keep_on_error)?;
         let mut v = self.feature_result(id)?;
         v["gear"] = dims;
         Ok(v)

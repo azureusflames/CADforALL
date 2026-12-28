@@ -21,13 +21,7 @@ impl Plane {
 
     /// Build from origin + normal + preferred x direction (projected into the plane).
     pub fn new(origin: DVec3, normal: DVec3, x_hint: DVec3) -> Plane {
-        let n = normal.normalize();
-        let mut x = x_hint - n * x_hint.dot(n);
-        if x.length_squared() < 1e-18 {
-            x = any_perpendicular(n);
-        }
-        let x = x.normalize();
-        let y = n.cross(x).normalize();
+        let (x, y, n) = crate::math::orthonormal_basis_with_hint(normal, x_hint);
         Plane { origin, x_dir: x, y_dir: y, normal: n }
     }
 
@@ -69,8 +63,38 @@ impl Plane {
     pub fn transformed(&self, m: &DMat4) -> Plane {
         let o = m.transform_point3(self.origin);
         let x = m.transform_vector3(self.x_dir).normalize();
-        let n = m.transform_vector3(self.normal).normalize();
+        let c0 = m.x_axis.truncate();
+        let c1 = m.y_axis.truncate();
+        let c2 = m.z_axis.truncate();
+        let det = c0.dot(c1.cross(c2));
+        let n = if det.abs() > 1e-18 {
+            let cof = c1.cross(c2) * self.normal.x + c2.cross(c0) * self.normal.y + c0.cross(c1) * self.normal.z;
+            (cof * det.signum()).normalize()
+        } else {
+            m.transform_vector3(self.normal).normalize()
+        };
         Plane::new(o, n, x)
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn transformed_preserves_orthogonality_under_non_uniform_scale_and_mirror() {
+        let p = Plane::new(DVec3::new(1.0, 2.0, 3.0), DVec3::new(1.0, 1.0, 1.0), DVec3::X);
+        let scale = DMat4::from_scale(DVec3::new(2.0, 0.5, 4.0));
+        let ps = p.transformed(&scale);
+        let tx = scale.transform_vector3(p.x_dir);
+        let ty = scale.transform_vector3(p.y_dir);
+        assert!(ps.normal.dot(tx).abs() < 1e-12);
+        assert!(ps.normal.dot(ty).abs() < 1e-12);
+
+        // Mirror across YZ flips +X normal to -X.
+        let mirror_x = DMat4::from_scale(DVec3::new(-1.0, 1.0, 1.0));
+        let pm = Plane::YZ.transformed(&mirror_x);
+        assert!((pm.normal - DVec3::NEG_X).length() < 1e-12);
     }
 }
 

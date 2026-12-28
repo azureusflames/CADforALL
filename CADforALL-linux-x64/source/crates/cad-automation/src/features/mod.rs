@@ -14,9 +14,19 @@ mod revolve;
 mod thread;
 
 use crate::engine::Ctx;
-use crate::protocol::CmdResult;
+use crate::protocol::{CmdError, CmdResult};
+use cad_model::feature::ThreadMode;
 use cad_model::FeatureId;
 use serde_json::{json, Value};
+
+pub(crate) fn parse_thread_mode(s: Option<&str>, default: ThreadMode, field: &str) -> CmdResult<ThreadMode> {
+    match s.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        None => Ok(default),
+        Some("cosmetic") => Ok(ThreadMode::Cosmetic),
+        Some("modeled" | "modelled") => Ok(ThreadMode::Modeled),
+        Some(other) => Err(CmdError::bad(format!("unknown {field} \"{other}\"")).with_hint("cosmetic or modeled")),
+    }
+}
 
 impl Ctx<'_> {
     /// Feature summary plus the resulting bodies (volume / bbox) for quick feedback.

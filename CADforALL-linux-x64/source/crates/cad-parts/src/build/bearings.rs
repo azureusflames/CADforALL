@@ -2,7 +2,7 @@
 //! ring + outer ring with raceway grooves + balls (`detailed`).
 
 use super::shapes::{self, tags, Profile};
-use super::{concat, unknown_size};
+use super::{concat, require_row};
 use crate::catalog::PartSpec;
 use crate::error::PResult;
 use crate::tables::misc::{BearingRow, BEARINGS};
@@ -11,7 +11,7 @@ use cad_kernel::Solid;
 use std::f64::consts::PI;
 
 pub fn row(spec: &PartSpec) -> PResult<BearingRow> {
-    BEARINGS.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&BEARINGS, spec, |r| r.size)
 }
 
 /// Ball radius and count used by the detailed model (ball Ø ≈ 0.28 (D − d),

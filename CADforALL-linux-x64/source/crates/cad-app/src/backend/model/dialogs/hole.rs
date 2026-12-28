@@ -8,7 +8,7 @@ use super::hole_refresh::{fmt_mm, parse_points};
 use super::Built;
 use crate::icons::Icon;
 use crate::scene::pick_result::SelectKind;
-use crate::ui::widgets::dialog::{FeatureDialog, FieldKind, QuantityKind};
+use crate::ui::widgets::dialog::{FeatureDialog, QuantityKind};
 use cad_mech::hole::{FitClass, HolePurpose, HoleType, ScrewHead};
 use cad_mech::thread::sizes;
 use cad_model::feature::{HoleEnd, HoleFeature, HoleLocation, ThreadMode, ThreadStandard};
@@ -77,28 +77,12 @@ pub fn dialog() -> FeatureDialog {
         .optional()
 }
 
-fn set_text(d: &mut FeatureDialog, key: &str, v: &str) {
-    if let Some(FieldKind::Text(s) | FieldKind::Info { text: s, .. }) = d.field_mut(key).map(|f| &mut f.kind) {
-        *s = v.to_string();
-    }
-}
-
-pub fn text(d: &FeatureDialog, key: &str) -> String {
-    match d.field(key).map(|f| &f.kind) {
-        Some(FieldKind::Text(s)) | Some(FieldKind::Info { text: s, .. }) => s.clone(),
-        _ => String::new(),
-    }
-}
-
 pub fn std_of(d: &FeatureDialog) -> ThreadStandard {
     STANDARDS[choice(d, "standard").min(STANDARDS.len() - 1)]
 }
 
 pub fn size_of(d: &FeatureDialog) -> String {
-    match d.field("size").map(|f| &f.kind) {
-        Some(FieldKind::Choice { options, selected }) => options.get(*selected).cloned().unwrap_or_default(),
-        _ => String::new(),
-    }
+    choice_text(d, "size").unwrap_or_default()
 }
 
 fn idx<T: PartialEq>(all: &[T], v: &T) -> usize {
@@ -109,7 +93,7 @@ pub fn build(prefill: Option<&FeatureKind>, pre: &[Selection], ctx: &ConvCtx) ->
     let mut d = dialog();
     let mut refs = FieldRefs::new();
     let h = match prefill {
-        Some(FeatureKind::Hole(h)) => h.clone(),
+        Some(FeatureKind::Hole(h)) => (**h).clone(),
         _ => HoleFeature::default(),
     };
     set_choice(&mut d, "hole_type", idx(&HoleType::ALL, &h.hole_type));
@@ -155,7 +139,7 @@ pub fn build(prefill: Option<&FeatureKind>, pre: &[Selection], ctx: &ConvCtx) ->
         }
         refs.insert("points".into(), pts);
         refs.insert("face".into(), face.map(Selection::Face).into_iter().collect());
-        set_text(&mut d, "face_points", &texts.join("; "));
+        set_text(&mut d, "face_points", texts.join("; "));
     } else {
         refs.insert("points".into(), pre_filter(pre, |s| matches!(s, Selection::SketchEntity(_))));
         let face = pre.iter().find_map(|s| if let Selection::Face(f) = s { Some(*f) } else { None });
@@ -165,7 +149,7 @@ pub fn build(prefill: Option<&FeatureKind>, pre: &[Selection], ctx: &ConvCtx) ->
             if let Some(c) = ctx.state.body(f.body).and_then(|b| cad_kernel::face_info(&b.solid, f.tag)).map(|i| i.centroid)
                 && let Ok(p) = face_point_coords(ctx.state, &f, c)
             {
-                set_text(&mut d, "face_points", &format!("{}, {}", fmt_mm(p.x), fmt_mm(p.y)));
+                set_text(&mut d, "face_points", format!("{}, {}", fmt_mm(p.x), fmt_mm(p.y)));
             }
         }
     }
@@ -217,5 +201,5 @@ pub fn to_kind(d: &FeatureDialog, r: &FieldRefs, _ctx: &ConvCtx) -> Result<Featu
         flip: flag(d, "flip"),
         targets: bodies(refs(r, "targets")),
     };
-    Ok(FeatureKind::Hole(h))
+    Ok(FeatureKind::Hole(Box::new(h)))
 }

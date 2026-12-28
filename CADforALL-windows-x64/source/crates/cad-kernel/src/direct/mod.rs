@@ -25,5 +25,5 @@ mod topo;
 pub use draft::{draft_angle_of, draft_faces};
 pub use heal::delete_faces;
 pub use movefaces::move_faces;
-pub use offset::offset_faces;
+pub use offset::{offset_faces, offset_faces_multi};
 pub use replace::{replace_face, replace_with_surface};

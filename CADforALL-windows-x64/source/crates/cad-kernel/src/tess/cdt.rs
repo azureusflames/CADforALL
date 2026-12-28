@@ -102,26 +102,12 @@ fn inside_flags(cdt: &ConstrainedDelaunayTriangulation<Point2<f64>>) -> Vec<bool
 
 /// Even-odd point in polygon test over several loops.
 pub fn inside_even_odd(loops: &[Vec<DVec2>], p: DVec2) -> bool {
-    let mut inside = false;
-    for l in loops {
-        let n = l.len();
-        for i in 0..n {
-            let (a, b) = (l[i], l[(i + 1) % n]);
-            if (a.y > p.y) != (b.y > p.y) {
-                let x = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
-                if x > p.x {
-                    inside = !inside;
-                }
-            }
-        }
-    }
-    inside
+    cad_core::point_in_loops_even_odd(p, loops)
 }
 
 /// Signed area of a closed polygon (positive = CCW).
 pub fn polygon_area(l: &[DVec2]) -> f64 {
-    let n = l.len();
-    (0..n).map(|i| cross2(l[i], l[(i + 1) % n])).sum::<f64>() * 0.5
+    cad_core::polygon_signed_area_2d(l)
 }
 
 #[cfg(test)]

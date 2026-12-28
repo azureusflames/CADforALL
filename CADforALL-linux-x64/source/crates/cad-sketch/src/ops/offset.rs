@@ -17,6 +17,9 @@ struct OffsetCurve {
 /// that share end points are re-joined at the intersection of their offsets
 /// (or bridged by a line). Returns the new curve ids.
 pub fn offset(sk: &mut Sketch, ids: &[u64], distance: f64) -> SketchResult<Vec<u64>> {
+    if !distance.is_finite() {
+        return Err(SketchError::Degenerate("offset distance must be finite".into()));
+    }
     let mut made: Vec<OffsetCurve> = Vec::new();
     for id in ids {
         made.push(offset_one(sk, *id, distance)?);

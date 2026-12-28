@@ -134,16 +134,18 @@ fn gauss(mut a: Vec<Vec<f64>>, mut b: Vec<DVec2>) -> Vec<DVec2> {
         if d.abs() < 1e-300 {
             continue;
         }
-        for r in c + 1..n {
-            let f = a[r][c] / d;
+        let (top, rest) = a.split_at_mut(c + 1);
+        let pivot_row = &top[c][c..n];
+        let bc = b[c];
+        for (row, br) in rest.iter_mut().zip(&mut b[c + 1..n]) {
+            let f = row[c] / d;
             if f == 0.0 {
                 continue;
             }
-            for k in c..n {
-                a[r][k] -= f * a[c][k];
+            for (ark, &ack) in row[c..n].iter_mut().zip(pivot_row) {
+                *ark -= f * ack;
             }
-            let bc = b[c];
-            b[r] -= bc * f;
+            *br -= bc * f;
         }
     }
     let mut x = vec![DVec2::ZERO; n];
@@ -165,16 +167,10 @@ fn max_dev(c: &Curve2, pts: &[DVec2], u: &[f64]) -> f64 {
         .map(|p| {
             dense
                 .windows(2)
-                .map(|w| seg_dist(*p, w[0], w[1]))
+                .map(|w| cad_core::point_segment_distance_2d(*p, w[0], w[1]))
                 .fold(f64::INFINITY, f64::min)
         })
         .fold(0.0, f64::max)
-}
-
-fn seg_dist(p: DVec2, a: DVec2, b: DVec2) -> f64 {
-    let ab = b - a;
-    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-300)).clamp(0.0, 1.0);
-    (a + ab * t - p).length()
 }
 
 #[cfg(test)]

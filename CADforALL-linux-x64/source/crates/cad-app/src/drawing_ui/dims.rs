@@ -5,10 +5,10 @@ use cad_core::DVec2;
 use cad_drawing::annotation::LinearOrientation;
 
 /// Unit normal along which a linear dimension's offset is measured.
-fn normal(q1: DVec2, q2: DVec2, o: LinearOrientation) -> DVec2 {
+pub fn linear_normal(q1: DVec2, q2: DVec2, o: LinearOrientation) -> DVec2 {
     match o {
         LinearOrientation::Horizontal => DVec2::Y,
-        LinearOrientation::Vertical => DVec2::NEG_X,
+        LinearOrientation::Vertical => DVec2::X,
         LinearOrientation::Aligned => {
             let d = (q2 - q1).normalize_or_zero();
             DVec2::new(-d.y, d.x)
@@ -16,15 +16,33 @@ fn normal(q1: DVec2, q2: DVec2, o: LinearOrientation) -> DVec2 {
     }
 }
 
+/// Map a desired sheet coordinate along the linear dimension normal onto the
+/// signed `offset` convention used by `cad-drawing`'s renderer (`>= 0` from
+/// `hi = max(q1·n, q2·n)`, `< 0` from `lo = min(q1·n, q2·n)`).
+pub fn linear_offset_from_coord(lo: f64, hi: f64, coord: f64) -> f64 {
+    if coord >= hi {
+        coord - hi
+    } else if coord < lo {
+        coord - lo
+    } else if coord - lo < hi - coord {
+        -1e-6
+    } else {
+        0.0
+    }
+}
+
 /// Offset (sheet mm) that puts the dimension line through `cursor`
 /// (all points in sheet coordinates), matching cad-drawing's renderer.
 pub fn linear_offset(q1: DVec2, q2: DVec2, o: LinearOrientation, cursor: DVec2) -> f64 {
-    let n = normal(q1, q2, o);
-    let base = match o {
-        LinearOrientation::Aligned => q1.dot(n),
-        _ => q1.dot(n).max(q2.dot(n)),
-    };
-    cursor.dot(n) - base
+    let n = linear_normal(q1, q2, o);
+    let c = cursor.dot(n);
+    match o {
+        LinearOrientation::Aligned => c - q1.dot(n),
+        _ => {
+            let (a, b) = (q1.dot(n), q2.dot(n));
+            linear_offset_from_coord(a.min(b), a.max(b), c)
+        }
+    }
 }
 
 /// Intersection of the infinite lines a1–a2 and b1–b2.
@@ -76,10 +94,12 @@ mod tests {
     #[test]
     fn linear_offsets_match_renderer_convention() {
         let (q1, q2) = (DVec2::new(0.0, 0.0), DVec2::new(30.0, 4.0));
+        // Horizontal: normal +Y, hi = 4, lo = 0.
         assert!((linear_offset(q1, q2, LinearOrientation::Horizontal, DVec2::new(10.0, 14.0)) - 10.0).abs() < 1e-12);
-        assert!((linear_offset(q1, q2, LinearOrientation::Horizontal, DVec2::new(10.0, -6.0)) + 10.0).abs() < 1e-12);
-        // Vertical: normal −X, base = max(−x) = 0; cursor at x = −8 → +8.
-        assert!((linear_offset(q1, q2, LinearOrientation::Vertical, DVec2::new(-8.0, 0.0)) - 8.0).abs() < 1e-12);
+        assert!((linear_offset(q1, q2, LinearOrientation::Horizontal, DVec2::new(10.0, -6.0)) + 6.0).abs() < 1e-12);
+        // Vertical: normal +X, hi = 30, lo = 0. Cursor at x = -8 -> -8; cursor at x = 40 -> +10.
+        assert!((linear_offset(q1, q2, LinearOrientation::Vertical, DVec2::new(-8.0, 0.0)) + 8.0).abs() < 1e-12);
+        assert!((linear_offset(q1, q2, LinearOrientation::Vertical, DVec2::new(40.0, 0.0)) - 10.0).abs() < 1e-12);
         let a = linear_offset(DVec2::ZERO, DVec2::new(10.0, 0.0), LinearOrientation::Aligned, DVec2::new(3.0, 5.0));
         assert!((a - 5.0).abs() < 1e-12);
     }

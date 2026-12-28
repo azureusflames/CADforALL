@@ -53,17 +53,31 @@ fn fix_shell_signs(m: &mut Mesh) {
     let comps = connected_components(m);
     let shells: Vec<Mesh> = comps.iter().map(|c| submesh(m, c)).collect();
     for (ci, comp) in comps.iter().enumerate() {
-        if !crate::topology::is_closed(&shells[ci]) {
+        let sh = &shells[ci];
+        if sh.triangles.is_empty() || !crate::topology::is_closed(sh) {
             continue;
         }
-        let p = shells[ci].positions[0];
+        let vol = sh.volume();
+        // Sample at the centroid of the largest triangle nudged slightly inward
+        // so vertex/edge contacts between shells do not make winding singular.
+        let best_t = (0..sh.triangles.len())
+            .max_by(|&i, &j| {
+                let [a0, b0, c0] = sh.triangle(i);
+                let [a1, b1, c1] = sh.triangle(j);
+                (b0 - a0).cross(c0 - a0).length_squared().total_cmp(&(b1 - a1).cross(c1 - a1).length_squared())
+            })
+            .unwrap_or(0);
+        let [a, b, c] = sh.triangle(best_t);
+        let n = (b - a).cross(c - a).normalize_or_zero() * if vol >= 0.0 { 1.0 } else { -1.0 };
+        let step = sh.bbox().diagonal().max(1e-6) * 1e-6;
+        let p = (a + b + c) / 3.0 - n * step;
         let depth = shells
             .iter()
             .enumerate()
             .filter(|(j, s)| *j != ci && crate::query::winding_number(s, p).abs() > 0.5)
             .count();
         let want_positive = depth % 2 == 0;
-        if (shells[ci].volume() > 0.0) != want_positive {
+        if (vol > 0.0) != want_positive {
             for &t in comp {
                 m.triangles[t as usize].swap(1, 2);
             }

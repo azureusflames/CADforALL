@@ -1,6 +1,6 @@
 //! Group mesh triangles into planar patches and extract boundary loops.
 
-use cad_core::{DVec2, DVec3, Plane};
+use cad_core::{point_in_poly, polygon_signed_area_2d, DVec2, DVec3, Plane};
 use cad_mesh::Mesh;
 use std::collections::HashMap;
 
@@ -34,7 +34,6 @@ pub fn group_patches(m: &Mesh, dist_tol: f64) -> Vec<Vec<usize>> {
     let fid = |i: usize| m.face_ids.get(i).copied().unwrap_or(0);
     let mut patch_of = vec![usize::MAX; nt];
     let mut patches = Vec::new();
-    // Seed with non-degenerate triangles first so that slivers join a real plane.
     let mut order: Vec<usize> = (0..nt).collect();
     order.sort_by_key(|&i| normals[i] == DVec3::ZERO);
     for &seed in &order {
@@ -75,37 +74,7 @@ pub fn group_patches(m: &Mesh, dist_tol: f64) -> Vec<Vec<usize>> {
     patches
 }
 
-/// Signed area of a loop in the plane frame.
-fn loop_area(pts: &[DVec2]) -> f64 {
-    let n = pts.len();
-    (0..n).map(|i| pts[i].perp_dot(pts[(i + 1) % n])).sum::<f64>() * 0.5
-}
-
-fn point_in_poly(p: DVec2, poly: &[DVec2]) -> bool {
-    let mut inside = false;
-    let n = poly.len();
-    for i in 0..n {
-        let (a, b) = (poly[i], poly[(i + 1) % n]);
-        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
-            inside = !inside;
-        }
-    }
-    inside
-}
-
-/// Chain the boundary of a patch into loops and split into polygon faces.
-pub fn patch_faces(m: &Mesh, tris: &[usize]) -> Vec<PolyFace> {
-    let mut normal = DVec3::ZERO;
-    for &t in tris {
-        let [a, b, c] = m.triangles[t].map(|i| m.positions[i as usize]);
-        normal += (b - a).cross(c - a);
-    }
-    if normal.length_squared() < 1e-300 {
-        return Vec::new();
-    }
-    let normal = normal.normalize();
-    let origin = m.positions[m.triangles[tris[0]][0] as usize];
-    let plane = Plane::from_normal(origin, normal);
+fn patch_boundary_edges(m: &Mesh, tris: &[usize]) -> (HashMap<u32, Vec<u32>>, usize) {
     let mut directed: HashMap<(u32, u32), usize> = HashMap::new();
     for &t in tris {
         let tri = m.triangles[t];
@@ -124,6 +93,10 @@ pub fn patch_faces(m: &Mesh, tris: &[usize]) -> Vec<PolyFace> {
             remaining += 1;
         }
     }
+    (out_edges, remaining)
+}
+
+fn trace_patch_loops(plane: &Plane, m: &Mesh, out_edges: &mut HashMap<u32, Vec<u32>>, mut remaining: usize) -> Vec<Vec<u32>> {
     let p2 = |v: u32| plane.to_local(m.positions[v as usize]);
     let mut loops: Vec<Vec<u32>> = Vec::new();
     let mut starts: Vec<u32> = out_edges.keys().copied().collect();
@@ -154,26 +127,38 @@ pub fn patch_faces(m: &Mesh, tris: &[usize]) -> Vec<PolyFace> {
             remaining -= 1;
             prev = cur;
             cur = nxt;
+            if cur != start
+                && let Some(pos) = lp.iter().position(|&v| v == cur)
+            {
+                let sub: Vec<u32> = lp.drain(pos..).collect();
+                if sub.len() >= 3 {
+                    loops.push(sub);
+                }
+                prev = *lp.last().unwrap_or(&start);
+            }
         }
-        if lp.len() >= 3 {
+        if cur == start && lp.len() >= 3 {
             loops.push(lp);
         }
     }
-    // Outer loops (positive area) collect the holes they contain.
-    let pts: Vec<Vec<DVec2>> = loops.iter().map(|l| l.iter().map(|&v| p2(v)).collect()).collect();
-    let areas: Vec<f64> = pts.iter().map(|p| loop_area(p)).collect();
+    loops
+}
+
+fn nest_patch_loops(normal: DVec3, origin: DVec3, plane: &Plane, m: &Mesh, loops: &[Vec<u32>]) -> Vec<PolyFace> {
+    let pts: Vec<Vec<DVec2>> = loops.iter().map(|l| l.iter().map(|&v| plane.to_local(m.positions[v as usize])).collect()).collect();
+    let areas: Vec<f64> = pts.iter().map(|p| polygon_signed_area_2d(p)).collect();
     let mut faces: Vec<(usize, Vec<usize>)> = (0..loops.len()).filter(|&i| areas[i] > 0.0).map(|i| (i, vec![])).collect();
     for h in (0..loops.len()).filter(|&i| areas[i] <= 0.0) {
-        let probe = pts[h][0];
+        let hole_area = areas[h].abs();
         let owner = faces
             .iter()
             .enumerate()
-            .filter(|(_, f)| point_in_poly(probe, &pts[f.0]))
+            .filter(|(_, f)| areas[f.0] > hole_area && pts[h].iter().any(|&probe| point_in_poly(probe, &pts[f.0])))
             .min_by(|a, b| areas[a.1 .0].total_cmp(&areas[b.1 .0]))
             .map(|(i, _)| i);
         match owner {
             Some(i) => faces[i].1.push(h),
-            None => faces.push((h, vec![])), // orphan: emit as its own face
+            None => faces.push((h, vec![])),
         }
     }
     faces
@@ -184,4 +169,25 @@ pub fn patch_faces(m: &Mesh, tris: &[usize]) -> Vec<PolyFace> {
             PolyFace { normal, origin, loops: l }
         })
         .collect()
+}
+
+/// Chain the boundary of a patch into loops and split into polygon faces.
+pub fn patch_faces(m: &Mesh, tris: &[usize]) -> Vec<PolyFace> {
+    if tris.is_empty() {
+        return Vec::new();
+    }
+    let mut normal = DVec3::ZERO;
+    for &t in tris {
+        let [a, b, c] = m.triangles[t].map(|i| m.positions[i as usize]);
+        normal += (b - a).cross(c - a);
+    }
+    if normal.length_squared() < 1e-300 {
+        return Vec::new();
+    }
+    let normal = normal.normalize();
+    let origin = m.positions[m.triangles[tris[0]][0] as usize];
+    let plane = Plane::from_normal(origin, normal);
+    let (mut out_edges, remaining) = patch_boundary_edges(m, tris);
+    let loops = trace_patch_loops(&plane, m, &mut out_edges, remaining);
+    nest_patch_loops(normal, origin, &plane, m, &loops)
 }

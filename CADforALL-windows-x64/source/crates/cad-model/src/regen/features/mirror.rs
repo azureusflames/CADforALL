@@ -13,7 +13,13 @@ pub fn run(ctx: &mut Ctx, p: &MirrorFeature) -> RResult<()> {
     if p.bodies.is_empty() {
         return Err(RegenError::Invalid("select bodies to mirror".into()));
     }
-    for (i, b) in p.bodies.iter().enumerate() {
+    let mut unique: Vec<BodyId> = Vec::with_capacity(p.bodies.len());
+    for &b in &p.bodies {
+        if !unique.contains(&b) {
+            unique.push(b);
+        }
+    }
+    for (i, b) in unique.iter().enumerate() {
         let src = ctx.state.body(*b).ok_or_else(|| RegenError::MissingRef(format!("body {b}")))?.solid.clone();
         let m = cad_kernel::mirror(&src, &plane, 1);
         if p.merge {

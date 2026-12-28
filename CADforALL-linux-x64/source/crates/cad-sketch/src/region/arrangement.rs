@@ -17,9 +17,6 @@ pub(crate) fn split_all(curves: &[(u64, Curve2)], tol: f64) -> Vec<Piece> {
     let boxes: Vec<_> = curves.iter().map(|(_, c)| curve_bbox(c)).collect();
     let mut params: Vec<Vec<f64>> = vec![Vec::new(); n];
     for i in 0..n {
-        if curves[i].1.is_closed() {
-            params[i].push(0.5);
-        }
         for j in (i + 1)..n {
             if !boxes_touch(&boxes[i], &boxes[j], tol) {
                 continue;
@@ -30,12 +27,10 @@ pub(crate) fn split_all(curves: &[(u64, Curve2)], tol: f64) -> Vec<Piece> {
             }
         }
     }
-    // end points of one curve lying on another (T-junctions, overlaps)
+    // end points of one curve lying on another (T-junctions, overlaps, closed-curve seams)
     for (j, (_, cj)) in curves.iter().enumerate() {
-        if cj.is_closed() {
-            continue;
-        }
-        for e in [cj.start(), cj.end()] {
+        let ends: &[cad_core::DVec2] = if cj.is_closed() { &[cj.start()] } else { &[cj.start(), cj.end()] };
+        for &e in ends {
             let pb = (e, e);
             for (i, (_, ci)) in curves.iter().enumerate() {
                 if i != j && boxes_touch(&boxes[i], &pb, tol) {
@@ -62,9 +57,13 @@ pub(crate) fn split_all(curves: &[(u64, Curve2)], tol: f64) -> Vec<Piece> {
 }
 
 /// Sorted split parameters including 0 and 1, without near-duplicates.
+/// Closed curves with no interior splits receive an antipodal split at 0.5 so
+/// they never form single-edge self-loops in the planar graph.
 fn clean_params(c: &Curve2, ts: &mut [f64], tol: f64) -> Vec<f64> {
     ts.sort_by(|a, b| a.total_cmp(b));
+    let start = c.point_at(0.0);
     let end = c.point_at(1.0);
+    let closed = (start - end).length() <= tol * 4.0;
     let mut kept = vec![0.0];
     for &t in ts.iter() {
         if t <= 0.0 || t >= 1.0 {
@@ -72,8 +71,17 @@ fn clean_params(c: &Curve2, ts: &mut [f64], tol: f64) -> Vec<f64> {
         }
         let p = c.point_at(t);
         let last = c.point_at(*kept.last().unwrap_or(&0.0));
-        if (p - last).length() > tol && (p - end).length() > tol {
+        if (p - last).length() > tol && (p - end).length() > tol && (!closed || (p - start).length() > tol) {
             kept.push(t);
+        }
+    }
+    if closed && kept.len() == 1 {
+        for cand in [0.5, 1.0 / 3.0, 2.0 / 3.0] {
+            let p = c.point_at(cand);
+            if (p - start).length() > tol && (p - end).length() > tol {
+                kept.push(cand);
+                break;
+            }
         }
     }
     kept.push(1.0);

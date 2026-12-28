@@ -70,8 +70,12 @@ impl<'a> Lexer<'a> {
                 while self.pos < self.s.len() && self.s[self.pos] != b'"' {
                     self.pos += 1;
                 }
-                self.pos += 1;
-                Tok::Str(String::new())
+                if self.pos < self.s.len() {
+                    self.pos += 1;
+                    Tok::Str(String::new())
+                } else {
+                    Tok::Bad
+                }
             }
             b'.' if self.s.get(self.pos).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_') => {
                 let st = self.pos;
@@ -146,17 +150,26 @@ pub fn decode_string(s: &str) -> String {
         if b[i..].starts_with(b"\\X2\\") || b[i..].starts_with(b"\\X4\\") {
             let w = if b[i + 2] == b'2' { 4 } else { 8 };
             i += 4;
-            while i + w <= b.len() && !b[i..].starts_with(b"\\X0\\") {
+            while i + w <= b.len()
+                && !b[i..].starts_with(b"\\X0\\")
+                && b[i..i + w].iter().all(u8::is_ascii_hexdigit)
+            {
                 let cp = std::str::from_utf8(&b[i..i + w]).ok().and_then(|h| u32::from_str_radix(h, 16).ok());
                 out.extend(cp.and_then(char::from_u32));
                 i += w;
             }
-            i = (i + 4).min(b.len());
-        } else if b[i..].starts_with(b"\\X\\") && i + 5 <= b.len() {
+            if b[i..].starts_with(b"\\X0\\") {
+                i += 4;
+            }
+        } else if b[i..].starts_with(b"\\X\\")
+            && i + 5 <= b.len()
+            && b[i + 3].is_ascii_hexdigit()
+            && b[i + 4].is_ascii_hexdigit()
+        {
             let cp = std::str::from_utf8(&b[i + 3..i + 5]).ok().and_then(|h| u32::from_str_radix(h, 16).ok());
             out.extend(cp.and_then(char::from_u32));
             i += 5;
-        } else if b[i..].starts_with(b"\\S\\") && i + 4 <= b.len() {
+        } else if b[i..].starts_with(b"\\S\\") && i + 4 <= b.len() && b[i + 3] < 128 {
             out.extend(char::from_u32(b[i + 3] as u32 + 128));
             i += 4;
         } else if b[i..].starts_with(b"\\\\") {

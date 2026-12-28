@@ -1,19 +1,18 @@
 //! Vertex welding by tolerance (grid hashing) and compaction.
 
 use crate::Mesh;
-use cad_core::DVec3;
-use std::collections::HashMap;
+use cad_core::{DVec3, PointGrid3};
 
 /// Merges vertices closer than `tol` (first occurrence wins), drops
 /// triangles that collapse to repeated indices and unused vertices.
 pub fn weld(mesh: &Mesh, tol: f64) -> Mesh {
     let (remap, positions) = weld_positions(&mesh.positions, tol);
     let mut m = Mesh { positions, triangles: Vec::new(), face_ids: Vec::new() };
-    for (t, &f) in mesh.triangles.iter().zip(&mesh.face_ids) {
+    for (i, t) in mesh.triangles.iter().enumerate() {
         let n = t.map(|v| remap[v as usize]);
         if n[0] != n[1] && n[1] != n[2] && n[0] != n[2] {
             m.triangles.push(n);
-            m.face_ids.push(f);
+            m.face_ids.push(mesh.face_ids.get(i).copied().unwrap_or(0));
         }
     }
     compact(&m)
@@ -22,43 +21,9 @@ pub fn weld(mesh: &Mesh, tol: f64) -> Mesh {
 /// Merges points closer than `tol` (first occurrence wins).
 /// Returns (old -> new index map, merged positions).
 pub fn weld_positions(pts: &[DVec3], tol: f64) -> (Vec<u32>, Vec<DVec3>) {
-    let cell = if tol > 0.0 { tol * 2.0 } else { 1.0 };
-    let key = |p: DVec3| -> (i64, i64, i64) {
-        ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64, (p.z / cell).floor() as i64)
-    };
-    let mut grid: HashMap<(i64, i64, i64), Vec<u32>> = HashMap::new();
+    let mut grid = PointGrid3::new(tol);
     let mut out: Vec<DVec3> = Vec::new();
-    let mut remap = Vec::with_capacity(pts.len());
-    let tol2 = tol * tol;
-    for &p in pts {
-        let k = key(p);
-        let mut found = None;
-        'search: for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    if let Some(list) = grid.get(&(k.0 + dx, k.1 + dy, k.2 + dz)) {
-                        for &i in list {
-                            let d2 = (out[i as usize] - p).length_squared();
-                            if d2 <= tol2 {
-                                found = Some(i);
-                                break 'search;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let idx = match found {
-            Some(i) => i,
-            None => {
-                out.push(p);
-                let i = (out.len() - 1) as u32;
-                grid.entry(k).or_default().push(i);
-                i
-            }
-        };
-        remap.push(idx);
-    }
+    let remap = pts.iter().map(|&p| grid.find_or_insert(&mut out, p)).collect();
     (remap, out)
 }
 
@@ -99,5 +64,19 @@ mod tests {
         let w = weld(&m, 1e-9);
         assert_eq!(w.positions.len(), 8);
         assert!(crate::topology::is_closed(&w));
+    }
+
+    #[test]
+    fn repair_and_append_preserve_untagged_meshes() {
+        let mut a = cuboid(DVec3::ZERO, DVec3::ONE);
+        a.face_ids.clear();
+        let w = crate::repair::repair(&a, 1e-9);
+        assert_eq!(w.triangles.len(), a.triangles.len());
+        let b = cuboid(DVec3::new(2.0, 0.0, 0.0), DVec3::new(3.0, 1.0, 1.0));
+        let mut combined = a.clone();
+        combined.append_with_face_offset(&b, 10);
+        assert_eq!(combined.face_ids.len(), combined.triangles.len());
+        assert!(combined.face_ids[..a.triangles.len()].iter().all(|&f| f == 0));
+        assert!(combined.face_ids[a.triangles.len()..].iter().all(|&f| f >= 10));
     }
 }

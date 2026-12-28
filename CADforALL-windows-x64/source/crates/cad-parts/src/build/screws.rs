@@ -3,19 +3,20 @@
 //! screws (ISO 4026), inch button / flat heads (ASME B18.3).
 
 use super::shapes::{self, chamfered_hex, cut_socket, external_thread, root_diameter, Profile};
-use super::{unknown_size, ThreadMark};
+use super::{require_row, unknown_size, ThreadMark};
 use crate::catalog::{PartKind, PartSpec};
 use crate::error::{invalid, PResult};
+use crate::tables::find_row;
 use crate::tables::imperial::{UncHeadRow, IN, UNC_BUTTON, UNC_FLAT, UNC_SHCS};
-use crate::tables::screws::{find, hex_bolt_b, threaded_length, ScrewRow};
 use crate::tables::screw_table;
+use crate::tables::screws::{find, hex_bolt_b, threaded_length, ScrewRow};
 use cad_core::DVec3;
 use cad_kernel::{BoolOp, Solid};
 
 /// Resolve the table row (inch rows converted to mm).
 pub fn row(spec: &PartSpec) -> PResult<ScrewRow> {
     if spec.kind == PartKind::UncSocketHeadCapScrew {
-        let Some(u) = UNC_SHCS.iter().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())) else { return unknown_size(spec) };
+        let u = require_row(&UNC_SHCS, spec, |r| r.size)?;
         return Ok(ScrewRow {
             size: u.size,
             d: u.d * IN,
@@ -29,7 +30,7 @@ pub fn row(spec: &PartSpec) -> PResult<ScrewRow> {
         });
     }
     let inch_head = |t: &[UncHeadRow], full: bool| {
-        t.iter().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map(|u| ScrewRow {
+        find_row(t, &spec.size, |r| r.size).map(|u| ScrewRow {
             size: u.size,
             d: u.d * IN,
             pitch: IN / u.tpi,

@@ -8,14 +8,13 @@ pub(crate) fn ray_box(orig: DVec3, inv: DVec3, b: &BBox3, tmax: f64) -> Option<f
     let mut t0 = 0.0f64;
     let mut t1 = tmax;
     for k in 0..3 {
-        let (mut a, mut c) = ((b.min[k] - orig[k]) * inv[k], (b.max[k] - orig[k]) * inv[k]);
-        if a.is_nan() || c.is_nan() {
-            // Ray parallel to slab and origin exactly on its boundary.
+        if !inv[k].is_finite() {
             if orig[k] < b.min[k] || orig[k] > b.max[k] {
                 return None;
             }
             continue;
         }
+        let (mut a, mut c) = ((b.min[k] - orig[k]) * inv[k], (b.max[k] - orig[k]) * inv[k]);
         if a > c {
             std::mem::swap(&mut a, &mut c);
         }
@@ -25,7 +24,7 @@ pub(crate) fn ray_box(orig: DVec3, inv: DVec3, b: &BBox3, tmax: f64) -> Option<f
             return None;
         }
     }
-    Some(t0)
+    (t0 <= t1 && t0.is_finite()).then_some(t0)
 }
 
 impl Bvh {
@@ -93,5 +92,20 @@ impl Bvh {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn axis_aligned_unbounded_ray_culls_missed_boxes() {
+        let b = BBox3 { min: DVec3::new(10.0, 10.0, 10.0), max: DVec3::new(20.0, 20.0, 20.0) };
+        let inv = DVec3::ONE / DVec3::Z;
+        // Origin at x = 0 < 10: parallel to Z slab, strictly outside X/Y slabs.
+        assert_eq!(ray_box(DVec3::ZERO, inv, &b, f64::INFINITY), None);
+        // Origin on X boundary (x = 10), inside Y (y = 15), below Z (z = 0): hits at t = 10.
+        assert_eq!(ray_box(DVec3::new(10.0, 15.0, 0.0), inv, &b, f64::INFINITY), Some(10.0));
     }
 }

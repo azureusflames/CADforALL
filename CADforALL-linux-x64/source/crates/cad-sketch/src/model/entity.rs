@@ -31,38 +31,31 @@ pub enum Geometry {
 }
 
 impl Geometry {
-    /// Point entities this geometry references (in a stable order).
-    pub fn point_refs(&self) -> Vec<u64> {
+    /// Visit every point entity id referenced by this geometry (in stable order).
+    pub fn visit_point_refs(&self, mut f: impl FnMut(u64)) {
         match self {
-            Geometry::Point { .. } => vec![],
-            Geometry::Line { p1, p2 } => vec![*p1, *p2],
-            Geometry::Circle { center, .. } => vec![*center],
-            Geometry::Arc { center, start, end, .. } => vec![*center, *start, *end],
-            Geometry::Ellipse { center, major, .. } => vec![*center, *major],
-            Geometry::Spline { points, .. } => points.clone(),
-            Geometry::Text(t) => vec![t.anchor],
+            Geometry::Point { .. } => {}
+            Geometry::Line { p1, p2 } => {
+                f(*p1);
+                f(*p2);
+            }
+            Geometry::Circle { center, .. } => f(*center),
+            Geometry::Arc { center, start, end, .. } => {
+                f(*center);
+                f(*start);
+                f(*end);
+            }
+            Geometry::Ellipse { center, major, .. } => {
+                f(*center);
+                f(*major);
+            }
+            Geometry::Spline { points, .. } => points.iter().copied().for_each(f),
+            Geometry::Text(t) => f(t.anchor),
         }
     }
 
-    /// End points of an open curve (none for points / closed curves).
-    pub fn endpoints(&self) -> Option<(u64, u64)> {
-        match self {
-            Geometry::Line { p1, p2 } => Some((*p1, *p2)),
-            Geometry::Arc { start, end, .. } => Some((*start, *end)),
-            Geometry::Spline { points, .. } if points.len() >= 2 && points[0] != points[points.len() - 1] => {
-                Some((points[0], points[points.len() - 1]))
-            }
-            _ => None,
-        }
-    }
-
-    /// Replace every referenced point id `from` by `to`.
-    pub fn replace_point(&mut self, from: u64, to: u64) {
-        let f = |v: &mut u64| {
-            if *v == from {
-                *v = to;
-            }
-        };
+    /// Mutably visit every point entity id referenced by this geometry.
+    pub fn visit_point_refs_mut(&mut self, mut f: impl FnMut(&mut u64)) {
         match self {
             Geometry::Point { .. } => {}
             Geometry::Line { p1, p2 } => {
@@ -82,6 +75,34 @@ impl Geometry {
             Geometry::Spline { points, .. } => points.iter_mut().for_each(f),
             Geometry::Text(t) => f(&mut t.anchor),
         }
+    }
+
+    /// Point entities this geometry references (in a stable order).
+    pub fn point_refs(&self) -> Vec<u64> {
+        let mut out = Vec::new();
+        self.visit_point_refs(|id| out.push(id));
+        out
+    }
+
+    /// End points of an open curve (none for points / closed curves).
+    pub fn endpoints(&self) -> Option<(u64, u64)> {
+        match self {
+            Geometry::Line { p1, p2 } => Some((*p1, *p2)),
+            Geometry::Arc { start, end, .. } => Some((*start, *end)),
+            Geometry::Spline { points, .. } if points.len() >= 2 && points[0] != points[points.len() - 1] => {
+                Some((points[0], points[points.len() - 1]))
+            }
+            _ => None,
+        }
+    }
+
+    /// Replace every referenced point id `from` by `to`.
+    pub fn replace_point(&mut self, from: u64, to: u64) {
+        self.visit_point_refs_mut(|v| {
+            if *v == from {
+                *v = to;
+            }
+        });
     }
 
     pub fn is_point(&self) -> bool {

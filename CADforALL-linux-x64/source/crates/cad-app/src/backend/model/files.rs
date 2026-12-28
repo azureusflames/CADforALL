@@ -17,7 +17,7 @@ pub struct FileState {
 
 impl Default for FileState {
     fn default() -> Self {
-        FileState { last_autosave: Instant::now(), units_from_doc: true, seen_units: None }
+        FileState { last_autosave: Instant::now(), units_from_doc: false, seen_units: None }
     }
 }
 
@@ -45,8 +45,12 @@ impl ModelBackend {
         match f {
             FileCommand::New => {
                 let mut s = Session::default();
+                if let Some((length, angle)) = self.files.seen_units {
+                    s.doc.units = cad_model::document::DocumentUnits { length, angle };
+                }
                 s.history.max_depth = self.session.history.max_depth;
-                self.replace_session(s);
+                self.replace_session(s, false);
+                ctx.events.push(BackendEvent::CloseDialog);
                 ctx.events.push(BackendEvent::ZoomFit);
             }
             FileCommand::Open(p) => self.open(p, ctx),
@@ -61,7 +65,8 @@ impl ModelBackend {
         match Session::open(p.to_path_buf()) {
             Ok(mut s) => {
                 s.history.max_depth = self.session.history.max_depth;
-                self.replace_session(s);
+                self.replace_session(s, true);
+                ctx.events.push(BackendEvent::CloseDialog);
                 ctx.events.push(BackendEvent::DocumentPath(p.to_path_buf()));
                 ctx.events.push(BackendEvent::ZoomFit);
                 ctx.notify(Notification::success(format!("Opened {}", p.display())));

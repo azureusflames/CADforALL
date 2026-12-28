@@ -6,7 +6,7 @@ use super::fields::*;
 use super::Built;
 use crate::icons::Icon;
 use crate::scene::pick_result::SelectKind;
-use crate::ui::widgets::dialog::{FeatureDialog, FieldKind, QuantityKind};
+use crate::ui::widgets::dialog::{FeatureDialog, QuantityKind};
 use cad_model::feature::{PartKind, StandardPartFeature, ThreadDisplay};
 use cad_model::{Expr, FeatureKind, PlaneRef, Selection};
 use cad_parts::{Category, PartSpec};
@@ -43,16 +43,7 @@ pub fn dialog() -> FeatureDialog {
 }
 
 pub fn options(d: &FeatureDialog, key: &str) -> Vec<String> {
-    match d.field(key).map(|f| &f.kind) {
-        Some(FieldKind::Choice { options, .. }) => options.clone(),
-        _ => Vec::new(),
-    }
-}
-
-fn set_text(d: &mut FeatureDialog, key: &str, v: &str) {
-    if let Some(FieldKind::Info { text, .. }) = d.field_mut(key).map(|f| &mut f.kind) {
-        *text = v.to_string();
-    }
+    choice_options(d, key)
 }
 
 fn category(d: &FeatureDialog) -> Category {

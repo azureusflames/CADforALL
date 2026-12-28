@@ -63,12 +63,14 @@ impl Surface {
                 let d = n.derivs(u, v, 1);
                 (d[1][0], d[0][1])
             }
-            Surface::Revolution { .. } | Surface::Faceted => {
-                let h = 1e-6;
-                let du = (self.eval(u + h, v) - self.eval(u - h, v)) / (2.0 * h);
-                let dv = (self.eval(u, v + h) - self.eval(u, v - h)) / (2.0 * h);
+            Surface::Revolution { curve, axis } => {
+                let rot = axis.rotation(u);
+                let pt = rot.transform_point3(curve.point_at(v));
+                let du = axis.dir.normalize_or_zero().cross(pt - axis.origin);
+                let dv = rot.transform_vector3(curve.derivative_at(v));
                 (du, dv)
             }
+            Surface::Faceted => (DVec3::ZERO, DVec3::ZERO),
         }
     }
 
@@ -77,15 +79,23 @@ impl Surface {
         match self {
             Surface::Plane(p) => p.normal,
             Surface::Sphere { center, .. } => (self.eval(u, v) - *center).normalize_or_zero(),
+            Surface::Faceted => DVec3::ZERO,
             _ => {
                 let (du, dv) = self.partials(u, v);
                 let n = du.cross(dv);
                 if n.length_squared() > 1e-24 {
                     n.normalize()
                 } else {
-                    // Singular point (cone apex, pole): nudge.
-                    let (du, dv) = self.partials(u, v + 1e-5);
-                    du.cross(dv).normalize_or_zero()
+                    // Singular point (cone apex, pole): nudge inward into parameter domain.
+                    let dv_step = if matches!(self, Surface::Revolution { .. }) && v > 0.5 { -1e-5 } else { 1e-5 };
+                    let (du, dv) = self.partials(u, v + dv_step);
+                    let n2 = du.cross(dv);
+                    if n2.length_squared() > 1e-24 {
+                        n2.normalize()
+                    } else {
+                        let (du, dv) = self.partials(u + 1e-5, v);
+                        du.cross(dv).normalize_or_zero()
+                    }
                 }
             }
         }

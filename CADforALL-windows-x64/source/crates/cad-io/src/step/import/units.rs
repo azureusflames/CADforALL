@@ -86,6 +86,18 @@ pub fn context_units(f: &StepFile, ctx: &Entity) -> Units {
     u
 }
 
+/// Units of a `REPRESENTATION` / `SHAPE_REPRESENTATION` entity's context (`arg(2)`).
+pub fn rep_units(f: &StepFile, rep_id: u64) -> Option<Units> {
+    let rep = f.get(rep_id)?;
+    let args = if rep.is_complex() {
+        rep.part("REPRESENTATION").or_else(|| rep.part("SHAPE_REPRESENTATION"))?
+    } else {
+        rep.args()
+    };
+    let ctx = f.deref(args.get(2)?)?;
+    ctx.has("GLOBAL_UNIT_ASSIGNED_CONTEXT").then(|| context_units(f, ctx))
+}
+
 /// Units of the first unit-bearing context in the file (fallback).
 pub fn file_units(f: &StepFile) -> Units {
     f.of_kind("GLOBAL_UNIT_ASSIGNED_CONTEXT").first().map(|c| context_units(f, c)).unwrap_or_default()

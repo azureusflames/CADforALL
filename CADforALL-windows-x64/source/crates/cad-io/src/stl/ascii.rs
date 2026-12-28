@@ -8,6 +8,7 @@ use std::fmt::Write;
 
 /// Parse an ASCII STL with one or more `solid ... endsolid` blocks.
 pub fn read_ascii(text: &str) -> Result<Vec<MeshBody>> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut bodies = Vec::new();
     let mut cur: Option<(String, SoupBuilder)> = None;
     let mut verts: Vec<DVec3> = Vec::new();

@@ -18,10 +18,24 @@ pub struct MassProperties {
 
 /// Computes [`MassProperties`] with the given density (mass = density * volume).
 pub fn mass_properties(mesh: &Mesh, density: f64) -> MassProperties {
-    // Integrals of 1, x, y, z, x², y², z², xy, yz, zx.
+    let bbox = mesh.bbox();
+    if mesh.triangles.is_empty() || mesh.positions.is_empty() {
+        return MassProperties {
+            volume: 0.0,
+            mass: 0.0,
+            area: 0.0,
+            centroid: DVec3::ZERO,
+            inertia: DMat3::ZERO,
+            bbox,
+        };
+    }
+    // Shift origin to the bbox center to avoid O(offset^2) cancellation in volume/inertia.
+    let origin = if bbox.is_empty() { DVec3::ZERO } else { bbox.center() };
+    // Integrals of 1, x, y, z, x², y², z², xy, yz, zx in shifted coordinates.
     let mut intg = [0.0f64; 10];
     for i in 0..mesh.triangles.len() {
-        let [p0, p1, p2] = mesh.triangle(i);
+        let [q0, q1, q2] = mesh.triangle(i);
+        let (p0, p1, p2) = (q0 - origin, q1 - origin, q2 - origin);
         let d = (p1 - p0).cross(p2 - p0);
         let sub = |w0: f64, w1: f64, w2: f64| {
             let t0 = w0 + w1;
@@ -55,16 +69,20 @@ pub fn mass_properties(mesh: &Mesh, density: f64) -> MassProperties {
     }
     let volume = intg[0];
     let mass = volume * density;
-    let centroid = if volume.abs() > 0.0 { DVec3::new(intg[1], intg[2], intg[3]) / volume } else { mesh.bbox().center() };
-    let c = centroid;
-    let xx = density * (intg[5] + intg[6]) - mass * (c.y * c.y + c.z * c.z);
-    let yy = density * (intg[4] + intg[6]) - mass * (c.z * c.z + c.x * c.x);
-    let zz = density * (intg[4] + intg[5]) - mass * (c.x * c.x + c.y * c.y);
-    let xy = -(density * intg[7] - mass * c.x * c.y);
-    let yz = -(density * intg[8] - mass * c.y * c.z);
-    let xz = -(density * intg[9] - mass * c.z * c.x);
-    let inertia = DMat3::from_cols(DVec3::new(xx, xy, xz), DVec3::new(xy, yy, yz), DVec3::new(xz, yz, zz));
-    MassProperties { volume, mass, area: mesh.area(), centroid, inertia, bbox: mesh.bbox() }
+    let c = if volume.abs() > 1e-30 { DVec3::new(intg[1], intg[2], intg[3]) / volume } else { DVec3::ZERO };
+    let centroid = origin + c;
+    let inertia = if volume.abs() > 1e-30 {
+        let xx = density * (intg[5] + intg[6]) - mass * (c.y * c.y + c.z * c.z);
+        let yy = density * (intg[4] + intg[6]) - mass * (c.z * c.z + c.x * c.x);
+        let zz = density * (intg[4] + intg[5]) - mass * (c.x * c.x + c.y * c.y);
+        let xy = -(density * intg[7] - mass * c.x * c.y);
+        let yz = -(density * intg[8] - mass * c.y * c.z);
+        let xz = -(density * intg[9] - mass * c.z * c.x);
+        DMat3::from_cols(DVec3::new(xx, xy, xz), DVec3::new(xy, yy, yz), DVec3::new(xz, yz, zz))
+    } else {
+        DMat3::ZERO
+    };
+    MassProperties { volume, mass, area: mesh.area(), centroid, inertia, bbox }
 }
 
 #[cfg(test)]

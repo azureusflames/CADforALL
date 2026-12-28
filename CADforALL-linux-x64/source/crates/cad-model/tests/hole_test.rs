@@ -56,7 +56,7 @@ fn clearance_simple_through_m3_m6_m10() {
         let mut s = Session::default();
         let top = plate(&mut s, "60 mm", "40 mm", "10 mm");
         let v0 = volume(&s, studio(&s));
-        let id = add(&mut s, FeatureKind::Hole(HoleFeature { size: size.into(), ..hole(vec![at(top, 0.0, 0.0)]) }));
+        let id = add(&mut s, FeatureKind::Hole(Box::new(HoleFeature { size: size.into(), ..hole(vec![at(top, 0.0, 0.0)]) })));
         let removed = v0 - volume(&s, studio(&s));
         let expect = PI * (d / 2.0f64).powi(2) * 10.0;
         assert!(rel(removed, expect) < 5e-3, "{size}: {removed} vs {expect}");
@@ -71,7 +71,7 @@ fn counterbore_m6_iso_4762() {
     let mut s = Session::default();
     let top = plate(&mut s, "60 mm", "40 mm", "10 mm");
     let v0 = volume(&s, studio(&s));
-    let id = add(&mut s, FeatureKind::Hole(HoleFeature { hole_type: HoleType::Counterbore, ..hole(vec![at(top, 10.0, 5.0)]) }));
+    let id = add(&mut s, FeatureKind::Hole(Box::new(HoleFeature { hole_type: HoleType::Counterbore, ..hole(vec![at(top, 10.0, 5.0)]) })));
     let removed = v0 - volume(&s, studio(&s));
     let expect = PI * (5.5f64.powi(2) * 6.5 + 3.3f64.powi(2) * 3.5);
     assert!(rel(removed, expect) < 5e-3, "{removed} vs {expect}");
@@ -94,7 +94,7 @@ fn countersink_m6_iso_10642() {
     let top = plate(&mut s, "60 mm", "40 mm", "10 mm");
     let v0 = volume(&s, studio(&s));
     let h = HoleFeature { hole_type: HoleType::Countersink, head: ScrewHead::Countersunk, ..hole(vec![at(top, 0.0, 0.0)]) };
-    let id = add(&mut s, FeatureKind::Hole(h));
+    let id = add(&mut s, FeatureKind::Hole(Box::new(h)));
     let removed = v0 - volume(&s, studio(&s));
     let hc = 6.2 - 3.3; // 90°: cone height = radius difference
     let expect = PI * hc / 3.0 * (6.2f64.powi(2) + 6.2 * 3.3 + 3.3f64.powi(2)) + PI * 3.3f64.powi(2) * (10.0 - hc);
@@ -109,14 +109,14 @@ fn blind_with_drill_point_and_flat() {
     let top = plate(&mut s, "60 mm", "40 mm", "20 mm");
     let v0 = volume(&s, studio(&s));
     let mut h = HoleFeature { end: HoleEnd::Blind, depth: "8 mm".into(), purpose: HolePurpose::Custom, diameter: "6 mm".into(), ..hole(vec![at(top, 0.0, 0.0)]) };
-    let id = add(&mut s, FeatureKind::Hole(h.clone()));
+    let id = add(&mut s, FeatureKind::Hole(Box::new(h.clone())));
     let tip = 3.0 / 59f64.to_radians().tan();
     let expect = PI * 9.0 * 8.0 + PI * 9.0 * tip / 3.0;
     assert!(rel(v0 - volume(&s, studio(&s)), expect) < 5e-3);
     assert!(has_face(&s, id, 0, part::TIP));
     assert_eq!(record(&s).callout(true), "⌀6 ↧ 8");
     h.flat_bottom = true;
-    assert!(s.update_feature(studio(&s), id, FeatureKind::Hole(h)));
+    assert!(s.update_feature(studio(&s), id, FeatureKind::Hole(Box::new(h))));
     assert!(rel(v0 - volume(&s, studio(&s)), PI * 9.0 * 8.0) < 5e-3);
     assert!(has_face(&s, id, 0, part::BOTTOM));
 }
@@ -127,7 +127,7 @@ fn several_holes_in_one_feature() {
     let top = plate(&mut s, "80 mm", "50 mm", "10 mm");
     let v0 = volume(&s, studio(&s));
     let pts = vec![at(top, -30.0, -15.0), at(top, 30.0, -15.0), at(top, 30.0, 15.0), at(top, -30.0, 15.0)];
-    let id = add(&mut s, FeatureKind::Hole(HoleFeature { hole_type: HoleType::Counterbore, ..hole(pts) }));
+    let id = add(&mut s, FeatureKind::Hole(Box::new(HoleFeature { hole_type: HoleType::Counterbore, ..hole(pts) })));
     let one = PI * (5.5f64.powi(2) * 6.5 + 3.3f64.powi(2) * 3.5);
     assert!(rel(v0 - volume(&s, studio(&s)), 4.0 * one) < 5e-3);
     for i in 0..4 {
@@ -145,7 +145,7 @@ fn tapped_hole_modeled_and_cosmetic() {
     let st = studio(&s);
     let v0 = volume(&s, st);
     let mut h = HoleFeature { purpose: HolePurpose::Tapped, end: HoleEnd::Blind, depth: "15 mm".into(), tap_depth: "12 mm".into(), ..hole(vec![at(top, 0.0, 0.0)]) };
-    let id = add(&mut s, FeatureKind::Hole(h.clone()));
+    let id = add(&mut s, FeatureKind::Hole(Box::new(h.clone())));
     let res = s.result(st).unwrap();
     assert_eq!(res.cosmetic_threads.len(), 1);
     let ct = &res.cosmetic_threads[0];
@@ -156,7 +156,7 @@ fn tapped_hole_modeled_and_cosmetic() {
     assert!(rel(drilled, PI * 6.25 * 15.0 + PI * 6.25 * tip / 3.0) < 5e-3);
     // Modeled: the thread groove removes extra material, faces carry the THREAD bit.
     h.thread_mode = ThreadMode::Modeled;
-    assert!(s.update_feature(st, id, FeatureKind::Hole(h)));
+    assert!(s.update_feature(st, id, FeatureKind::Hole(Box::new(h))));
     let res = s.result(st).unwrap();
     assert!(res.errors.is_empty(), "{:?}", res.errors);
     assert!(res.cosmetic_threads.is_empty());
@@ -184,7 +184,7 @@ fn through_all_on_a_stepped_part() {
     let step_top = FaceRef { body, tag: FaceTag::new(sid.0, Role::Primitive, 5, 0) };
     let v0 = volume(&s, st);
     // Hole on the step top (z = 25) goes through both levels: 25 mm of material.
-    add(&mut s, FeatureKind::Hole(HoleFeature { purpose: HolePurpose::Custom, diameter: "8 mm".into(), ..hole(vec![at(step_top, 0.0, 0.0)]) }));
+    add(&mut s, FeatureKind::Hole(Box::new(HoleFeature { purpose: HolePurpose::Custom, diameter: "8 mm".into(), ..hole(vec![at(step_top, 0.0, 0.0)]) })));
     assert!(rel(v0 - volume(&s, st), PI * 16.0 * 25.0) < 5e-3);
 }
 
@@ -203,10 +203,10 @@ fn up_to_next_stops_at_the_first_exit() {
     assert_eq!(s.result(st).unwrap().bodies.len(), 2);
     let v0 = volume(&s, st);
     let mut h = HoleFeature { end: HoleEnd::UpToNext, purpose: HolePurpose::Custom, diameter: "6 mm".into(), ..hole(vec![at(top, 0.0, 0.0)]) };
-    let id = add(&mut s, FeatureKind::Hole(h.clone()));
+    let id = add(&mut s, FeatureKind::Hole(Box::new(h.clone())));
     assert!(rel(v0 - volume(&s, st), PI * 9.0 * 10.0) < 5e-3);
     h.end = HoleEnd::ThroughAll;
-    assert!(s.update_feature(st, id, FeatureKind::Hole(h)));
+    assert!(s.update_feature(st, id, FeatureKind::Hole(Box::new(h))));
     assert!(rel(v0 - volume(&s, st), PI * 9.0 * 20.0) < 5e-3);
 }
 
@@ -216,7 +216,7 @@ fn hole_follows_the_face_when_it_moves() {
     let st = studio(&s);
     s.set_variable("t", "10 mm").unwrap();
     let top = plate(&mut s, "60 mm", "40 mm", "#t");
-    let id = add(&mut s, FeatureKind::Hole(HoleFeature { hole_type: HoleType::Counterbore, ..hole(vec![at(top, 5.0, 5.0)]) }));
+    let id = add(&mut s, FeatureKind::Hole(Box::new(HoleFeature { hole_type: HoleType::Counterbore, ..hole(vec![at(top, 5.0, 5.0)]) })));
     s.set_variable("t", "16 mm").unwrap();
     let res = s.result(st).unwrap();
     assert!(res.errors.is_empty(), "{:?}", res.errors);
@@ -243,14 +243,14 @@ fn sketch_points_drill_into_the_material() {
         HoleLocation::SketchPoint(SketchEntityRef { sketch: skid, entity: c }),
     ];
     let mut h = HoleFeature { end: HoleEnd::Blind, depth: "5 mm".into(), flat_bottom: true, ..hole(locs) };
-    let id = add(&mut s, FeatureKind::Hole(h.clone()));
+    let id = add(&mut s, FeatureKind::Hole(Box::new(h.clone())));
     assert!(rel(v0 - volume(&s, st), 2.0 * PI * 3.3f64.powi(2) * 5.0) < 5e-3);
     let r = record(&s);
     assert!(r.sites.iter().all(|x| x.dir.z > 0.99), "{:?}", r.sites);
     assert!((r.sites[1].origin.x - 15.0).abs() < 1e-9);
     // Flip makes the hole point away from the part → error, nothing changes.
     h.flip = true;
-    s.update_feature(st, id, FeatureKind::Hole(h));
+    s.update_feature(st, id, FeatureKind::Hole(Box::new(h)));
     assert!(s.result(st).unwrap().errors.contains_key(&id) || (volume(&s, st) - v0).abs() < 1e-6);
 }
 
@@ -258,7 +258,7 @@ fn sketch_points_drill_into_the_material() {
 fn serde_round_trip_and_lenient_json() {
     let mut s = Session::default();
     let top = plate(&mut s, "60 mm", "40 mm", "10 mm");
-    let f = FeatureKind::Hole(HoleFeature { hole_type: HoleType::Countersink, purpose: HolePurpose::Tapped, standard: ThreadStandard::Unc, size: "1/4-20".into(), ..hole(vec![at(top, 1.0, 2.0)]) });
+    let f = FeatureKind::Hole(Box::new(HoleFeature { hole_type: HoleType::Countersink, purpose: HolePurpose::Tapped, standard: ThreadStandard::Unc, size: "1/4-20".into(), ..hole(vec![at(top, 1.0, 2.0)]) }));
     let json = serde_json::to_string(&f).unwrap();
     let back: FeatureKind = serde_json::from_str(&json).unwrap();
     assert_eq!(back, f);

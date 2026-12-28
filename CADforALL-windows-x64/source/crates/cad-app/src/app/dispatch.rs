@@ -48,7 +48,12 @@ impl CadApp {
                     d.active_selection = Some(key.clone());
                 }
             }
-            other => self.forward(ctx, &other),
+            other => {
+                if matches!(other, AppCommand::Document(crate::commands::DocCommand::Activate(_) | crate::commands::DocCommand::New(_))) {
+                    self.s.tree_state.selected.clear();
+                }
+                self.forward(ctx, &other);
+            }
         }
     }
 
@@ -122,6 +127,7 @@ impl CadApp {
             BackendEvent::ReplaceDialog(mut d) => {
                 if let Some(old) = &self.s.dialog {
                     d.active_selection = old.active_selection.clone();
+                    d.sync_active_selection();
                     self.s.dialog = Some(d);
                 }
             }

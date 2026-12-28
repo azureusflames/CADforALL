@@ -9,7 +9,7 @@
 
 use super::screws::shank;
 use super::shapes::{self, cut_socket, external_thread, external_thread_form, root_diameter};
-use super::{unknown_size, ThreadMark};
+use super::{require_row, ThreadMark};
 use crate::catalog::{PartKind, PartSpec};
 use crate::error::{invalid, PResult};
 use crate::tables::screws::threaded_length;
@@ -19,11 +19,11 @@ use cad_kernel::Solid;
 use cad_mech::thread::ThreadForm;
 
 pub fn thumb_row(spec: &PartSpec) -> PResult<ThumbRow> {
-    DIN464.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&DIN464, spec, |r| r.size)
 }
 
 pub fn plastic_row(spec: &PartSpec) -> PResult<PlasticRow> {
-    PLASTIC.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&PLASTIC, spec, |r| r.size)
 }
 
 /// Thread depth of the plastic-screw form (radial).

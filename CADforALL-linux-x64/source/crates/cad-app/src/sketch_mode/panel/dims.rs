@@ -10,6 +10,10 @@ impl SketchEditor {
     pub(super) fn dims_ui(&mut self, ui: &mut egui::Ui) -> Vec<SketchEvent> {
         let mut ev = vec![];
         if let Some(e) = self.edit.clone() {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.edit = None;
+                return ev;
+            }
             let name = self.sketch.constraints.get(&e.constraint).map_or("Dimension", |c| kind_name(&c.kind));
             ui.label(RichText::new(format!("{name} value")).strong());
             let mut text = e.text.clone();

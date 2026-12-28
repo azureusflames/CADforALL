@@ -147,7 +147,7 @@ pub fn is_inch(std: ThreadStandard) -> bool {
 
 fn positive(v: Option<f64>, what: &str) -> MResult<Option<f64>> {
     match v {
-        Some(x) if !(x > 0.0) => invalid(format!("{what} must be positive")),
+        Some(x) if !x.is_finite() || x <= 0.0 => invalid(format!("{what} must be positive")),
         o => Ok(o),
     }
 }
@@ -216,10 +216,13 @@ pub fn resolve(s: &HoleSpec) -> MResult<HoleDims> {
             return invalid("countersink angle must be below 180°");
         }
     }
-    if let Some(c) = cdrill
-        && c.diameter <= diameter
-    {
-        return invalid(format!("counterdrill Ø{:.2} must be larger than the hole Ø{diameter:.2}", c.diameter));
+    if let Some(c) = cdrill {
+        if c.diameter <= diameter {
+            return invalid(format!("counterdrill Ø{:.2} must be larger than the hole Ø{diameter:.2}", c.diameter));
+        }
+        if c.angle >= std::f64::consts::PI {
+            return invalid("counterdrill angle must be below 180°");
+        }
     }
     Ok(HoleDims { hole_type: s.hole_type, purpose: s.purpose, diameter, cbore, csink, cdrill, thread, standard: s.standard })
 }

@@ -5,6 +5,7 @@ use super::shapes::{self, chamfered_hex, internal_thread, tap_drill, Profile};
 use super::{unknown_size, ThreadMark};
 use crate::catalog::{PartKind, PartSpec};
 use crate::error::PResult;
+use crate::tables::find_row;
 use crate::tables::imperial::{IN, UNC_LOCKNUTS, UNC_NUTS};
 use crate::tables::nuts_washers::{find_nut, NutRow, ISO4032, ISO7040};
 use cad_core::DVec3;
@@ -14,7 +15,7 @@ pub fn row(spec: &PartSpec) -> PResult<NutRow> {
     let r = match spec.kind {
         PartKind::HexNut => find_nut(&ISO4032, &spec.size),
         PartKind::NylonLockNut => find_nut(&ISO7040, &spec.size),
-        PartKind::UncNylonLockNut => UNC_LOCKNUTS.iter().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map(|u| NutRow {
+        PartKind::UncNylonLockNut => find_row(&UNC_LOCKNUTS, &spec.size, |r| r.size).map(|u| NutRow {
             size: u.size,
             d: u.d * IN,
             pitch: IN / u.tpi,
@@ -22,7 +23,7 @@ pub fn row(spec: &PartSpec) -> PResult<NutRow> {
             m: u.m * IN,
             h: u.h * IN,
         }),
-        _ => UNC_NUTS.iter().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map(|u| NutRow {
+        _ => find_row(&UNC_NUTS, &spec.size, |r| r.size).map(|u| NutRow {
             size: u.size,
             d: u.d * IN,
             pitch: IN / u.tpi,

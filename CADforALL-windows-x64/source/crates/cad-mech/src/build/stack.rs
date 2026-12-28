@@ -83,16 +83,8 @@ pub fn stack_solid(st: &Stack, region: &Region2, tol: Tol) -> MResult<Solid> {
     for (k, end) in [(0usize, false), (ns - 1, true)] {
         let at = |l: &Vec<Vec<u32>>| if end { l.len() - 1 } else { 0 };
         let polys: Vec<Vec<DVec2>> = ids.iter().map(|l| l[at(l)].iter().map(|v| b.position(*v).truncate()).collect()).collect();
-        let tris = triangulate_polygon(&polys);
         let flat: Vec<u32> = ids.iter().flat_map(|l| l[at(l)].iter().copied()).collect();
-        let z = st.stations[k];
-        let pl = Plane::new(DVec3::new(0.0, 0.0, z), if end { DVec3::Z } else { DVec3::NEG_Z }, DVec3::X);
-        let role = if end { Role::EndCap } else { Role::StartCap };
-        let f = b.add_face(FaceTag::new(st.feature, role, 0, 0), Surface::Plane(pl));
-        for t in tris {
-            let (x, y, w) = (flat[t[0]], flat[t[1]], flat[t[2]]);
-            if end { b.tri(x, y, w, f) } else { b.tri(x, w, y, f) }
-        }
+        add_planar_cap(&mut b, st.feature, st.stations[k], end, &polys, &flat);
     }
     // Sides. Fitted (NURBS) surfaces are attached after assembly so the
     // kernel's orientation vote does not project dozens of points onto each.
@@ -100,31 +92,7 @@ pub fn stack_solid(st: &Stack, region: &Region2, tol: Tol) -> MResult<Solid> {
     let mut exact = true;
     for (li, l) in loops.iter().enumerate() {
         let mv = st.moving.get(li).copied().unwrap_or(false);
-        let np = l.points.len();
-        let mut face_of: HashMap<usize, u32> = HashMap::new();
-        for i in 0..np {
-            let si = l.edge_segment[i];
-            let f = match face_of.get(&si) {
-                Some(f) => *f,
-                None => {
-                    let (source, sub, curve) = &l.segments[si];
-                    let tag = FaceTag::new(st.feature, Role::Side, *source, *sub);
-                    let surf = side_surface(st, curve, mv).unwrap_or_else(|| {
-                        let cols: Vec<usize> = (0..np).filter(|&k| l.edge_segment[k] == si).chain([(last_of(l, si) + 1) % np]).collect();
-                        exact &= !grid_subsampled(ids[li].len(), cols.len());
-                        deferred.insert(tag, grid_surface(&b, &ids[li], &cols));
-                        Surface::Faceted
-                    });
-                    let f = b.add_face(tag, surf);
-                    face_of.insert(si, f);
-                    f
-                }
-            };
-            let j = (i + 1) % np;
-            for k in 0..ids[li].len() - 1 {
-                b.quad(ids[li][k][i], ids[li][k][j], ids[li][k + 1][j], ids[li][k + 1][i], f);
-            }
-        }
+        add_loop_sides(&mut b, st, l, &ids[li], mv, true, &mut deferred, &mut exact);
     }
     let mut s = b.finish()?;
     // Exact = every face is a plane / cylinder / full-resolution grid, so
@@ -132,6 +100,61 @@ pub fn stack_solid(st: &Stack, region: &Region2, tol: Tol) -> MResult<Solid> {
     s.exact = exact;
     attach_surfaces(&mut s, &deferred);
     Ok(s)
+}
+
+/// Triangulate and emit a planar Z-cap (`end == true` -> `+Z` EndCap, else `-Z` StartCap).
+pub(crate) fn add_planar_cap(b: &mut ShellBuilder, feature: u64, z: f64, end: bool, polys: &[Vec<DVec2>], flat: &[u32]) {
+    let pl = Plane::new(DVec3::new(0.0, 0.0, z), if end { DVec3::Z } else { DVec3::NEG_Z }, DVec3::X);
+    let role = if end { Role::EndCap } else { Role::StartCap };
+    let f = b.add_face(FaceTag::new(feature, role, 0, 0), Surface::Plane(pl));
+    for t in triangulate_polygon(polys) {
+        let (x, y, w) = (flat[t[0]], flat[t[1]], flat[t[2]]);
+        if end {
+            b.tri(x, y, w, f);
+        } else {
+            b.tri(x, w, y, f);
+        }
+    }
+}
+
+/// Emit side-wall quads and analytic/deferred-NURBS surfaces for one sampled loop.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_loop_sides(
+    b: &mut ShellBuilder,
+    st: &Stack,
+    l: &Sampled,
+    loop_ids: &[Vec<u32>],
+    moving: bool,
+    allow_analytic: bool,
+    deferred: &mut HashMap<FaceTag, Surface>,
+    exact: &mut bool,
+) {
+    let np = l.points.len();
+    let mut face_of: HashMap<usize, u32> = HashMap::new();
+    for i in 0..np {
+        let si = l.edge_segment[i];
+        let f = match face_of.get(&si) {
+            Some(f) => *f,
+            None => {
+                let (source, sub, curve) = &l.segments[si];
+                let tag = FaceTag::new(st.feature, Role::Side, *source, *sub);
+                let analytic = if allow_analytic { side_surface(st, curve, moving) } else { None };
+                let surf = analytic.unwrap_or_else(|| {
+                    let cols: Vec<usize> = (0..np).filter(|&k| l.edge_segment[k] == si).chain([(last_of(l, si) + 1) % np]).collect();
+                    *exact &= !grid_subsampled(loop_ids.len(), cols.len());
+                    deferred.insert(tag, grid_surface(b, loop_ids, &cols));
+                    Surface::Faceted
+                });
+                let f = b.add_face(tag, surf);
+                face_of.insert(si, f);
+                f
+            }
+        };
+        let j = (i + 1) % np;
+        for k in 0..loop_ids.len() - 1 {
+            b.quad(loop_ids[k][i], loop_ids[k][j], loop_ids[k + 1][j], loop_ids[k + 1][i], f);
+        }
+    }
 }
 
 /// Give faces their fitted surface and orientation flag (one projection

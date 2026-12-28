@@ -32,18 +32,10 @@ impl MeshBody {
     /// The mesh with `transform` applied (orientation kept outward even for mirrors).
     pub fn world_mesh(&self) -> Mesh {
         if self.transform == DMat4::IDENTITY {
-            return self.mesh.clone();
+            self.mesh.clone()
+        } else {
+            self.mesh.transformed(&self.transform)
         }
-        let mut m = self.mesh.clone();
-        for p in &mut m.positions {
-            *p = self.transform.transform_point3(*p);
-        }
-        if self.transform.determinant() < 0.0 {
-            for t in &mut m.triangles {
-                t.swap(1, 2);
-            }
-        }
-        m
     }
 }
 
@@ -51,14 +43,7 @@ impl MeshBody {
 pub fn merge_world(bodies: &[MeshBody]) -> Mesh {
     let mut out = Mesh::default();
     for b in bodies {
-        let m = b.world_mesh();
-        let off = out.positions.len() as u32;
-        out.positions.extend_from_slice(&m.positions);
-        out.triangles.extend(m.triangles.iter().map(|t| [t[0] + off, t[1] + off, t[2] + off]));
-        let n = m.triangles.len();
-        let mut f = m.face_ids.clone();
-        f.resize(n, 0);
-        out.face_ids.extend(f);
+        out.append(&b.world_mesh());
     }
     out
 }

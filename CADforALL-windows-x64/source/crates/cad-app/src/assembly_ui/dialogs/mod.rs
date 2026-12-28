@@ -35,8 +35,9 @@ pub fn open(ed: &mut AssemblyEditor, dialog: FeatureDialog, purpose: DialogPurpo
 
 /// Re-apply the dialog to `base` and store the result in `asm`.
 pub fn preview(ed: &mut AssemblyEditor, asm: &mut Assembly, parts: &PartLibrary) -> Result<(), String> {
+    let units = ed.units.clone();
     let Some(d) = ed.dialog.as_mut() else { return Ok(()) };
-    update_visibility(d);
+    update_visibility(d, &units);
     let mut work = d.base.clone();
     let res = if d.dialog.preview || matches!(d.purpose, DialogPurpose::Mate { .. }) { apply(d, &mut work, parts) } else { Ok(()) };
     d.dialog.error = res.as_ref().err().cloned();
@@ -44,9 +45,9 @@ pub fn preview(ed: &mut AssemblyEditor, asm: &mut Assembly, parts: &PartLibrary)
     res
 }
 
-fn update_visibility(d: &mut ActiveDialog) {
+fn update_visibility(d: &mut ActiveDialog, units: &crate::settings::units::UnitSettings) {
     match d.purpose {
-        DialogPurpose::Mate { .. } => mate::update_visibility(&mut d.dialog),
+        DialogPurpose::Mate { .. } => mate::update_visibility(&mut d.dialog, units),
         DialogPurpose::LinearPattern { .. } | DialogPurpose::CircularPattern { .. } => pattern::update_visibility(&mut d.dialog),
         DialogPurpose::Transform { .. } => {}
     }

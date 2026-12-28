@@ -53,23 +53,28 @@ pub fn sizes(kind: PartKind) -> Vec<&'static str> {
     }
 }
 
+/// Case-insensitive size lookup across any static part row slice.
+pub fn find_row<T: Copy>(table: &[T], size: &str, key: impl Fn(&T) -> &str) -> Option<T> {
+    let s = size.trim();
+    table.iter().copied().find(|r| key(r).eq_ignore_ascii_case(s))
+}
+
 /// Nominal (thread / pin / bore) diameter in mm.
 pub fn nominal_diameter(kind: PartKind, size: &str) -> Option<f64> {
     if let Some(t) = screw_table(kind) {
         return screws::find(t, size).map(|r| r.d);
     }
-    let eq = |a: &str| a.eq_ignore_ascii_case(size.trim());
     match kind {
-        PartKind::HexNut => ISO4032.iter().find(|r| eq(r.size)).map(|r| r.d),
-        PartKind::NylonLockNut => ISO7040.iter().find(|r| eq(r.size)).map(|r| r.d),
-        PartKind::FlatWasher => ISO7089.iter().find(|r| eq(r.size)).map(|r| r.d1),
-        PartKind::SpringWasher => DIN127B.iter().find(|r| eq(r.size)).map(|r| r.d1),
-        PartKind::HeatSetInsert => INSERTS.iter().find(|r| eq(r.size)).map(|r| r.d),
-        PartKind::BallBearing => BEARINGS.iter().find(|r| eq(r.size)).map(|r| r.d),
-        PartKind::DowelPin => ISO8734.iter().find(|r| eq(r.size)).map(|r| r.d),
-        PartKind::UncSocketHeadCapScrew => UNC_SHCS.iter().find(|r| eq(r.size)).map(|r| r.d * IN),
-        PartKind::UncHexNut => UNC_NUTS.iter().find(|r| eq(r.size)).map(|r| r.d * IN),
-        PartKind::SaeFlatWasher => SAE_WASHERS.iter().find(|r| eq(r.size)).map(|r| r.id * IN),
+        PartKind::HexNut => find_row(&ISO4032, size, |r| r.size).map(|r| r.d),
+        PartKind::NylonLockNut => find_row(&ISO7040, size, |r| r.size).map(|r| r.d),
+        PartKind::FlatWasher => find_row(&ISO7089, size, |r| r.size).map(|r| r.d1),
+        PartKind::SpringWasher => find_row(&DIN127B, size, |r| r.size).map(|r| r.d1),
+        PartKind::HeatSetInsert => find_row(&INSERTS, size, |r| r.size).map(|r| r.d),
+        PartKind::BallBearing => find_row(&BEARINGS, size, |r| r.size).map(|r| r.d),
+        PartKind::DowelPin => find_row(&ISO8734, size, |r| r.size).map(|r| r.d),
+        PartKind::UncSocketHeadCapScrew => find_row(&UNC_SHCS, size, |r| r.size).map(|r| r.d * IN),
+        PartKind::UncHexNut => find_row(&UNC_NUTS, size, |r| r.size).map(|r| r.d * IN),
+        PartKind::SaeFlatWasher => find_row(&SAE_WASHERS, size, |r| r.size).map(|r| r.id * IN),
         _ => extra_index::nominal_diameter(kind, size),
     }
 }
@@ -89,15 +94,10 @@ pub fn lengths(kind: PartKind, size: &str) -> Vec<LengthOption> {
     if let Some(t) = screw_table(kind) {
         return screws::find(t, size).map(|r| metric_options(r.l, &METRIC_LENGTHS)).unwrap_or_default();
     }
-    let eq = |a: &str| a.eq_ignore_ascii_case(size.trim());
     match kind {
-        PartKind::HeatSetInsert => INSERTS.iter().find(|r| eq(r.size)).map(|r| metric_options(r.l, &INSERT_LENGTHS)).unwrap_or_default(),
-        PartKind::DowelPin => ISO8734.iter().find(|r| eq(r.size)).map(|r| metric_options(r.l, &METRIC_LENGTHS)).unwrap_or_default(),
-        PartKind::UncSocketHeadCapScrew => UNC_SHCS
-            .iter()
-            .find(|r| eq(r.size))
-            .map(|r| inch_options(r.l))
-            .unwrap_or_default(),
+        PartKind::HeatSetInsert => find_row(&INSERTS, size, |r| r.size).map(|r| metric_options(r.l, &INSERT_LENGTHS)).unwrap_or_default(),
+        PartKind::DowelPin => find_row(&ISO8734, size, |r| r.size).map(|r| metric_options(r.l, &METRIC_LENGTHS)).unwrap_or_default(),
+        PartKind::UncSocketHeadCapScrew => find_row(&UNC_SHCS, size, |r| r.size).map(|r| inch_options(r.l)).unwrap_or_default(),
         _ => extra_index::lengths(kind, size),
     }
 }

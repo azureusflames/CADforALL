@@ -174,9 +174,8 @@ fn build(ed: &AssemblyEditor, asm: &Assembly, parts: &PartLibrary) -> RenderScen
 pub fn scene<'a>(ed: &'a mut AssemblyEditor, asm: &Assembly, parts: &PartLibrary) -> &'a RenderScene {
     let key = scene_key(ed, asm, parts);
     if ed.scene_cache.key != Some(key) {
-        let rev = ed.scene_cache.scene.revision;
         let mut s = build(ed, asm, parts);
-        s.revision = rev.wrapping_add(1);
+        s.revision = crate::scene::next_scene_revision();
         ed.scene_cache = SceneCache { key: Some(key), scene: s };
     }
     &ed.scene_cache.scene

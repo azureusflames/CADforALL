@@ -62,19 +62,28 @@ impl Ctx {
         (r.p - r.q).length_squared() < eps * eps
     }
 
-    /// Which local edges of triangle `t` the point lies on (corners lie on two).
-    pub fn point_edges(&self, key: &super::ctx::PKey, t: u32) -> [bool; 3] {
+    /// Which local edges of triangle `t` a resolved point `(key, id)` lies on,
+    /// including edges accumulated when multiple keys snap to the same `id`.
+    pub fn point_edges_pt(&self, pt: super::ctx::Pt, t: u32) -> [bool; 3] {
+        self.point_edges_id(&pt.key, Some(pt.id), t)
+    }
+
+    fn point_edges_id(&self, key: &super::ctx::PKey, id: Option<u32>, t: u32) -> [bool; 3] {
         use super::ctx::PKey;
         let v = self.tris[t as usize];
+        let known = id.and_then(|i| self.pt_edges.get(&i));
         let mut out = [false; 3];
         for (k, o) in out.iter_mut().enumerate() {
             let (a, b) = (v[k], v[(k + 1) % 3]);
             let ek = edge_key(a, b);
-            *o = match *key {
+            let by_key = match *key {
                 PKey::V(w) => w == a || w == b || self.on_edge(w, ek),
                 PKey::EP(e, _) => e == ek,
                 PKey::EE(e, f) => e == ek || f == ek,
             };
+            let by_id = id.is_some_and(|w| w < self.n_input && (w == a || w == b || self.on_edge(w, ek)))
+                || known.is_some_and(|list| list.contains(&ek));
+            *o = by_key || by_id;
         }
         out
     }

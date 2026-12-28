@@ -23,9 +23,7 @@ fn make(c: &Curve2, t: f64, p: DVec2) -> ClosestPoint {
 pub fn closest_point(c: &Curve2, p: DVec2) -> ClosestPoint {
     match c {
         Curve2::Line { a, b } => {
-            let d = *b - *a;
-            let l2 = d.length_squared();
-            let t = if l2 < 1e-300 { 0.0 } else { ((p - *a).dot(d) / l2).clamp(0.0, 1.0) };
+            let (_, t) = cad_core::point_segment_2d(p, *a, *b);
             make(c, t, p)
         }
         Curve2::Circle { center, .. } => {

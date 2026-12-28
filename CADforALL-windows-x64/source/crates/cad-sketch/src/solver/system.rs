@@ -102,11 +102,19 @@ impl System {
     }
 
     pub fn view<'a>(&'a self, sk: &'a Sketch, x: &'a [f64]) -> View<'a> {
-        View { sk, index: &self.index, x, inv_scale: 1.0 / self.scale }
+        View { sk, index: &self.index, x, x_ref: x, inv_scale: 1.0 / self.scale }
+    }
+
+    pub fn view_with_ref<'a>(&'a self, sk: &'a Sketch, x: &'a [f64], x_ref: &'a [f64]) -> View<'a> {
+        View { sk, index: &self.index, x, x_ref, inv_scale: 1.0 / self.scale }
     }
 
     pub fn eval_block(&self, sk: &Sketch, b: &Block, x: &[f64], out: &mut Vec<f64>) -> SketchResult<()> {
-        let v = self.view(sk, x);
+        self.eval_block_ref(sk, b, x, x, out)
+    }
+
+    pub fn eval_block_ref(&self, sk: &Sketch, b: &Block, x: &[f64], x_ref: &[f64], out: &mut Vec<f64>) -> SketchResult<()> {
+        let v = self.view_with_ref(sk, x, x_ref);
         match b.kind {
             BlockKind::ArcRadius(id) => residual::arc_radius(&v, id, out),
             BlockKind::Constraint(id) => {
@@ -148,9 +156,9 @@ impl System {
                 fp.clear();
                 fm.clear();
                 xs[p] = orig + h;
-                let okp = self.eval_block(sk, b, &xs, &mut fp).is_ok();
+                let okp = self.eval_block_ref(sk, b, &xs, x, &mut fp).is_ok();
                 xs[p] = orig - h;
-                let okm = self.eval_block(sk, b, &xs, &mut fm).is_ok();
+                let okm = self.eval_block_ref(sk, b, &xs, x, &mut fm).is_ok();
                 xs[p] = orig;
                 if okp && okm && fp.len() == b.rows && fm.len() == b.rows {
                     for r in 0..b.rows {

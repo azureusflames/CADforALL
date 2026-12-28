@@ -57,43 +57,10 @@ pub enum ConstraintKind {
     Angle { a: u64, b: u64, #[serde(default)] supplementary: bool },
 }
 
-impl ConstraintKind {
-    /// Entity ids referenced directly by the constraint.
-    pub fn refs(&self) -> Vec<u64> {
+macro_rules! for_constraint_refs {
+    ($self:expr, $f:ident) => {{
         use ConstraintKind::*;
-        match self {
-            Coincident { a, b }
-            | HorizontalPoints { a, b }
-            | VerticalPoints { a, b }
-            | Parallel { a, b }
-            | Perpendicular { a, b }
-            | Tangent { a, b, .. }
-            | Equal { a, b }
-            | Concentric { a, b }
-            | Collinear { a, b }
-            | Distance { a, b }
-            | HorizontalDistance { a, b }
-            | VerticalDistance { a, b }
-            | Angle { a, b, .. } => vec![*a, *b],
-            PointOnCurve { point, curve } => vec![*point, *curve],
-            Horizontal { line } | Vertical { line } | Length { line } => vec![*line],
-            Midpoint { point, line } => vec![*point, *line],
-            Symmetric { a, b, axis } => vec![*a, *b, *axis],
-            Fix { entity, .. } => vec![*entity],
-            Normal { line, curve } => vec![*line, *curve],
-            Radius { curve } | Diameter { curve } => vec![*curve],
-        }
-    }
-
-    /// Replace every reference to entity `from` by `to`.
-    pub fn replace_ref(&mut self, from: u64, to: u64) {
-        use ConstraintKind::*;
-        let f = |v: &mut u64| {
-            if *v == from {
-                *v = to;
-            }
-        };
-        match self {
+        match $self {
             Coincident { a, b }
             | HorizontalPoints { a, b }
             | VerticalPoints { a, b }
@@ -107,30 +74,59 @@ impl ConstraintKind {
             | HorizontalDistance { a, b }
             | VerticalDistance { a, b }
             | Angle { a, b, .. } => {
-                f(a);
-                f(b);
+                $f(a);
+                $f(b);
             }
             PointOnCurve { point, curve } => {
-                f(point);
-                f(curve);
+                $f(point);
+                $f(curve);
             }
-            Horizontal { line } | Vertical { line } | Length { line } => f(line),
+            Horizontal { line } | Vertical { line } | Length { line } => $f(line),
             Midpoint { point, line } => {
-                f(point);
-                f(line);
+                $f(point);
+                $f(line);
             }
             Symmetric { a, b, axis } => {
-                f(a);
-                f(b);
-                f(axis);
+                $f(a);
+                $f(b);
+                $f(axis);
             }
-            Fix { entity, .. } => f(entity),
+            Fix { entity, .. } => $f(entity),
             Normal { line, curve } => {
-                f(line);
-                f(curve);
+                $f(line);
+                $f(curve);
             }
-            Radius { curve } | Diameter { curve } => f(curve),
+            Radius { curve } | Diameter { curve } => $f(curve),
         }
+    }};
+}
+
+impl ConstraintKind {
+    /// Visit every entity id referenced directly by the constraint.
+    pub fn visit_refs(&self, mut f: impl FnMut(u64)) {
+        let mut g = |v: &u64| f(*v);
+        for_constraint_refs!(self, g);
+    }
+
+    /// Mutably visit every entity id referenced directly by the constraint.
+    pub fn visit_refs_mut(&mut self, mut f: impl FnMut(&mut u64)) {
+        for_constraint_refs!(self, f);
+    }
+
+    /// Entity ids referenced directly by the constraint.
+    pub fn refs(&self) -> Vec<u64> {
+        let mut out = Vec::with_capacity(3);
+        self.visit_refs(|id| out.push(id));
+        out
+    }
+
+    /// Replace every reference to entity `from` by `to`.
+    pub fn replace_ref(&mut self, from: u64, to: u64) {
+        self.visit_refs_mut(|v| {
+            if *v == from {
+                *v = to;
+            }
+        });
     }
 
     /// True for constraints carrying a [`Dimension`].

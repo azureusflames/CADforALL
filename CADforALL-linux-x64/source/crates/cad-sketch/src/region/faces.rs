@@ -4,7 +4,6 @@ use super::graph::Graph;
 use crate::geom::{curvature_at, tangent_at};
 use cad_core::{cross2, DVec2};
 use cad_geom::Curve2;
-use std::cmp::Ordering;
 use std::f64::consts::TAU;
 
 /// A directed use of an edge.
@@ -50,15 +49,48 @@ fn dest(g: &Graph, h: HalfEdge) -> usize {
 fn departure(g: &Graph, h: HalfEdge) -> (f64, f64) {
     let c = &g.edges[h.edge].curve;
     let (t, k) = if h.forward { (tangent_at(c, 0.0), curvature_at(c, 0.0)) } else { (-tangent_at(c, 1.0), -curvature_at(c, 1.0)) };
-    let mut a = t.y.atan2(t.x).rem_euclid(TAU);
-    if a > TAU - 1e-10 {
-        a = 0.0;
-    }
+    let a = t.y.atan2(t.x).rem_euclid(TAU);
     (a, k)
 }
 
-fn cmp_departure(a: (f64, f64), b: (f64, f64)) -> Ordering {
-    if (a.0 - b.0).abs() > 1e-8 { a.0.total_cmp(&b.0) } else { a.1.total_cmp(&b.1) }
+/// Sort outgoing half-edges around a vertex by cyclic departure angle, breaking
+/// near-tangent ties (`<= 1e-8 rad`) by curvature without violating `sort_by`
+/// transitivity or splitting tangent clusters across the `0 / 2π` branch cut.
+fn sort_departures(list: &mut [(HalfEdge, (f64, f64))]) {
+    if list.len() <= 1 {
+        return;
+    }
+    list.sort_by(|a, b| a.1.0.total_cmp(&b.1.0).then_with(|| a.1.1.total_cmp(&b.1.1)));
+    // Place the cyclic branch cut in the middle of the largest angular gap so
+    // no near-tangent cluster straddles 0 / TAU.
+    let n = list.len();
+    let mut best_gap = -1.0f64;
+    let mut cut = 0.0f64;
+    for i in 0..n {
+        let a0 = list[i].1.0;
+        let a1 = if i + 1 < n { list[i + 1].1.0 } else { list[0].1.0 + TAU };
+        let gap = a1 - a0;
+        if gap > best_gap {
+            best_gap = gap;
+            cut = (a0 + 0.5 * gap).rem_euclid(TAU);
+        }
+    }
+    for item in list.iter_mut() {
+        item.1.0 = (item.1.0 - cut).rem_euclid(TAU);
+    }
+    list.sort_by(|a, b| a.1.0.total_cmp(&b.1.0).then_with(|| a.1.1.total_cmp(&b.1.1)));
+    // Within each contiguous near-equal-angle run, sort strictly by curvature.
+    let mut start = 0;
+    while start < n {
+        let mut end = start + 1;
+        while end < n && (list[end].1.0 - list[end - 1].1.0) <= 1e-8 {
+            end += 1;
+        }
+        if end - start > 1 {
+            list[start..end].sort_by(|a, b| a.1.1.total_cmp(&b.1.1).then_with(|| a.0.id().cmp(&b.0.id())));
+        }
+        start = end;
+    }
 }
 
 /// Trace all face cycles.
@@ -72,7 +104,7 @@ pub(crate) fn find_cycles(g: &Graph, chord: f64) -> Vec<Cycle> {
         }
     }
     for list in &mut out_he {
-        list.sort_by(|a, b| cmp_departure(a.1, b.1));
+        sort_departures(list);
     }
     let next = |h: HalfEdge| -> HalfEdge {
         let v = dest(g, h);

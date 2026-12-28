@@ -35,6 +35,8 @@ fn depth(write: bool, compare: wgpu::CompareFunction) -> Option<wgpu::DepthStenc
 struct Spec<'a> {
     label: &'a str,
     module: &'a wgpu::ShaderModule,
+    fs_entry: &'a str,
+    format: wgpu::TextureFormat,
     buffers: &'a [Option<wgpu::VertexBufferLayout<'a>>],
     blend: Option<wgpu::BlendState>,
     depth: Option<wgpu::DepthStencilState>,
@@ -55,8 +57,8 @@ fn build(device: &wgpu::Device, layout: &wgpu::PipelineLayout, samples: u32, s: 
         multisample: wgpu::MultisampleState { count: samples, mask: !0, alpha_to_coverage_enabled: false },
         fragment: Some(wgpu::FragmentState {
             module: s.module,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend: s.blend, write_mask: wgpu::ColorWrites::ALL })],
+            entry_point: Some(s.fs_entry),
+            targets: &[Some(wgpu::ColorTargetState { format: s.format, blend: s.blend, write_mask: wgpu::ColorWrites::ALL })],
             compilation_options: Default::default(),
         }),
         multiview_mask: None,
@@ -77,7 +79,9 @@ impl Pipelines {
         let quad = shader(device, "cad_quad", include_str!("shaders/quad.wgsl"));
         let mesh_buf = [Some(MeshVertex::layout())];
         let quad_buf = [Some(QuadVertex::layout())];
-        let p = |label, module, buffers, blend, depth| build(device, &layout, samples, Spec { label, module, buffers, blend, depth });
+        let p = |label, module, buffers, blend, depth| {
+            build(device, &layout, samples, Spec { label, module, fs_entry: "fs_main", format: COLOR_FORMAT, buffers, blend, depth })
+        };
         Self {
             sample_count: samples,
             background: p("cad_bg", &bg, &[], None, depth(false, Always)),
@@ -128,22 +132,20 @@ impl BlitPipeline {
             label: Some("cad_blit"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/blit.wgsl").into()),
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("cad_blit"),
-            layout: Some(&pl),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_main"), buffers: &[], compilation_options: Default::default() },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
+        let pipeline = build(
+            device,
+            &pl,
+            1,
+            Spec {
+                label: "cad_blit",
                 module: &module,
-                entry_point: Some(if target.is_srgb() { "fs_linear" } else { "fs_gamma" }),
-                targets: &[Some(wgpu::ColorTargetState { format: target, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-                compilation_options: Default::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+                fs_entry: if target.is_srgb() { "fs_linear" } else { "fs_gamma" },
+                format: target,
+                buffers: &[],
+                blend: None,
+                depth: None,
+            },
+        );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("cad_blit_sampler"),
             mag_filter: wgpu::FilterMode::Linear,

@@ -32,6 +32,7 @@ pub fn split_at(sk: &mut Sketch, entity: u64, at: DVec2) -> SketchResult<[u64; 2
             return Err(SketchError::Unsupported(format!("split of a {}", geom.name())));
         }
     };
+    sk.constraints.retain(|_, c| !matches!(c.kind, ConstraintKind::Fix { entity: e, .. } if e == entity));
     sk.set_construction(new, construction);
     Ok([entity, new])
 }

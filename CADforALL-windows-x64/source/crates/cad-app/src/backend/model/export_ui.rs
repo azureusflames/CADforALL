@@ -49,6 +49,17 @@ pub struct ExportUi {
     pub job: Option<ExportJob>,
 }
 
+impl ExportUi {
+    /// Cancel any running export worker and close any pending export dialog
+    /// (called when replacing the open document).
+    pub fn reset(&mut self) {
+        self.pending = None;
+        if let Some(job) = self.job.take() {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 /// "12.3 MB" style size.
 pub fn human_bytes(b: u64) -> String {
     let b = b as f64;

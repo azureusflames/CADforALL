@@ -3,11 +3,11 @@
 //! fixed holes (bores) that run straight through.
 
 use super::sample::Sampled;
-use super::stack::{attach_surfaces, grid_subsampled, grid_surface, last_of, side_surface, Motion, Stack};
+use super::stack::{add_loop_sides, add_planar_cap, attach_surfaces, grid_subsampled, grid_surface, Motion, Stack};
 use crate::error::{invalid, MResult};
-use cad_core::{DVec2, DVec3, FaceTag, Plane, Role};
+use cad_core::{DVec2, DVec3, FaceTag, Role};
 use cad_geom::Surface;
-use cad_kernel::tess::{triangulate_polygon, ShellBuilder};
+use cad_kernel::tess::ShellBuilder;
 use cad_kernel::Solid;
 use std::collections::HashMap;
 
@@ -34,13 +34,7 @@ pub fn loft_solid(feature: u64, stations: &[f64], outlines: &[Vec<DVec2>], label
             polys.push(h.points.clone());
             flat.extend(&ids[k]);
         }
-        let z = stations[st];
-        let pl = Plane::new(DVec3::new(0.0, 0.0, z), if end { DVec3::Z } else { DVec3::NEG_Z }, DVec3::X);
-        let f = b.add_face(FaceTag::new(feature, if end { Role::EndCap } else { Role::StartCap }, 0, 0), Surface::Plane(pl));
-        for t in triangulate_polygon(&polys) {
-            let (x, y, w) = (flat[t[0]], flat[t[1]], flat[t[2]]);
-            if end { b.tri(x, y, w, f) } else { b.tri(x, w, y, f) }
-        }
+        add_planar_cap(&mut b, feature, stations[st], end, &polys, &flat);
     }
     let mut deferred = HashMap::new();
     let mut exact = true;
@@ -61,28 +55,7 @@ pub fn loft_solid(feature: u64, stations: &[f64], outlines: &[Vec<DVec2>], label
     let none = |_: f64| 0.0;
     let fixed = Stack { feature, stations: vec![0.0, 1.0], motion: Motion::Twist(&none), moving: vec![] };
     for (h, ids) in holes.iter().zip(&hole_ids) {
-        let n = h.points.len();
-        let mut fo: HashMap<usize, u32> = HashMap::new();
-        for i in 0..n {
-            let si = h.edge_segment[i];
-            let f = match fo.get(&si) {
-                Some(f) => *f,
-                None => {
-                    let (src, sub, curve) = &h.segments[si];
-                    let tag = FaceTag::new(feature, Role::Side, *src, *sub);
-                    let surf = side_surface(&fixed, curve, false).unwrap_or_else(|| {
-                        let cols: Vec<usize> = (0..n).filter(|&k| h.edge_segment[k] == si).chain([(last_of(h, si) + 1) % n]).collect();
-                        deferred.insert(tag, grid_surface(&b, ids, &cols));
-                        Surface::Faceted
-                    });
-                    let f = b.add_face(tag, surf);
-                    fo.insert(si, f);
-                    f
-                }
-            };
-            let j = (i + 1) % n;
-            b.quad(ids[0][i], ids[0][j], ids[1][j], ids[1][i], f);
-        }
+        add_loop_sides(&mut b, &fixed, h, ids, false, true, &mut deferred, &mut exact);
     }
     let mut s = b.finish()?;
     s.exact = exact;

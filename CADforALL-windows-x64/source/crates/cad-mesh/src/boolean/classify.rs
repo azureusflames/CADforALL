@@ -34,8 +34,8 @@ fn area(ctx: &Ctx, f: &Frag) -> f64 {
     crate::geom::tri_area(p[0], p[1], p[2])
 }
 
-/// Coplanar test of a point (on a face with unit normal `n`) against the other mesh.
-fn coplanar_class(ctx: &Ctx, c: DVec3, n: DVec3, other: &Other) -> Option<Class> {
+/// Coplanar test of fragment `pts` (centroid `c`, unit normal `n`) against the other mesh.
+fn coplanar_class(ctx: &Ctx, pts: [DVec3; 3], c: DVec3, n: DVec3, other: &Other) -> Option<Class> {
     let tol = ctx.eps * 4.0;
     let q = BBox3 { min: c - DVec3::splat(tol), max: c + DVec3::splat(tol) };
     let mut res = None;
@@ -46,11 +46,13 @@ fn coplanar_class(ctx: &Ctx, c: DVec3, n: DVec3, other: &Other) -> Option<Class>
         let g = lt + other.offset;
         let no = ctx.normals[g as usize];
         let d = n.dot(no);
-        if d.abs() < 1.0 - 1e-6 {
+        if d.abs() < 1.0 - 1e-5 {
             return;
         }
         let [a, b, cc] = other.mesh.triangle(lt as usize);
-        if (closest_point_on_triangle(c, a, b, cc) - c).length() <= tol {
+        if pts.iter().all(|&p| (p - a).dot(no).abs() <= tol)
+            && (closest_point_on_triangle(c, a, b, cc) - c).length() <= tol
+        {
             res = Some(if d > 0.0 { Class::Same } else { Class::Opposite });
         }
     });
@@ -64,8 +66,9 @@ pub fn classify_patch(ctx: &Ctx, frags: &[Frag], patch: &[usize], other: &Other)
     let mut last_w = 0.0;
     for &(_, fi) in order.iter().take(5) {
         let f = &frags[fi];
+        let pts = f.v.map(|i| ctx.pts[i as usize]);
         let c = centroid(ctx, f);
-        if let Some(cl) = coplanar_class(ctx, c, ctx.normals[f.src as usize], other) {
+        if let Some(cl) = coplanar_class(ctx, pts, c, ctx.normals[f.src as usize], other) {
             return cl;
         }
         let w = crate::query::winding_number(other.mesh, c);

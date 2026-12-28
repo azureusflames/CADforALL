@@ -1,6 +1,7 @@
 //! `hole`: Hole feature from friendly parameters (face + points or a
 //! sketch, type, size "M6", fit, depth / through).
 
+use super::parse_thread_mode;
 use crate::engine::Ctx;
 use crate::protocol::args::Qty;
 use crate::protocol::command::Hole;
@@ -13,10 +14,6 @@ use cad_model::regen::Evaluator;
 use cad_model::{Expr, FeatureId, SketchEntityRef};
 use cad_sketch::Geometry;
 use serde_json::{json, Value};
-
-fn ex(q: &Option<Qty>) -> Expr {
-    q.as_ref().map(|q| Expr::new(q.expr())).unwrap_or_default()
-}
 
 fn kw<T>(v: Option<&str>, parse: fn(&str) -> Option<T>, what: &str, hint: &str) -> CmdResult<Option<T>> {
     match v {
@@ -60,7 +57,11 @@ impl Ctx<'_> {
                     [x, y, z] => face_point_coords(self.state(), &face, DVec3::new(self.mm(*x), self.mm(*y), self.mm(*z))).map_err(|e| CmdError::invalid(e.to_string()))?,
                     _ => return Err(CmdError::bad("each point must be [x, y] (face frame) or [x, y, z] (world)")),
                 };
-                out.push(HoleLocation::FacePoint { face, x: Expr::from(r6(local.x)), y: Expr::from(r6(local.y)) });
+                out.push(HoleLocation::FacePoint {
+                    face,
+                    x: Expr::new(format!("{} mm", r6(local.x))),
+                    y: Expr::new(format!("{} mm", r6(local.y))),
+                });
             }
         } else if a.points.is_some() {
             return Err(CmdError::bad("`points` need a `face`").with_hint("e.g. \"face\": \"top\""));
@@ -102,14 +103,14 @@ impl Ctx<'_> {
         }
         h.head = kw(a.head.as_deref(), ScrewHead::from_keyword, "head", "socket_head, button_head, cheese_head or countersunk")?
             .unwrap_or(if h.hole_type == HoleType::Countersink { ScrewHead::Countersunk } else { ScrewHead::SocketHead });
-        h.diameter = ex(&a.diameter);
-        h.cbore_diameter = ex(&a.cbore_diameter);
-        h.cbore_depth = ex(&a.cbore_depth);
-        h.csink_diameter = ex(&a.csink_diameter);
-        h.csink_angle = ex(&a.csink_angle);
-        h.cdrill_diameter = ex(&a.cdrill_diameter);
-        h.cdrill_depth = ex(&a.cdrill_depth);
-        h.cdrill_angle = ex(&a.cdrill_angle);
+        h.diameter = Qty::opt_expr(&a.diameter);
+        h.cbore_diameter = Qty::opt_expr(&a.cbore_diameter);
+        h.cbore_depth = Qty::opt_expr(&a.cbore_depth);
+        h.csink_diameter = Qty::opt_expr(&a.csink_diameter);
+        h.csink_angle = Qty::opt_expr(&a.csink_angle);
+        h.cdrill_diameter = Qty::opt_expr(&a.cdrill_diameter);
+        h.cdrill_depth = Qty::opt_expr(&a.cdrill_depth);
+        h.cdrill_angle = Qty::opt_expr(&a.cdrill_angle);
         h.end = match a.end.as_deref().map(|s| s.trim().to_ascii_lowercase().replace([' ', '-'], "_")) {
             None if a.depth.is_some() => HoleEnd::Blind,
             None => HoleEnd::ThroughAll,
@@ -121,26 +122,21 @@ impl Ctx<'_> {
             },
         };
         if let Some(d) = &a.depth {
-            h.depth = Expr::new(d.expr());
+            h.depth = d.to_expr();
         }
         h.flat_bottom = a.flat_bottom;
         if let Some(t) = &a.tip_angle {
-            h.tip_angle = Expr::new(t.expr());
+            h.tip_angle = t.to_expr();
         }
-        h.tap_depth = ex(&a.tap_depth);
-        h.thread_mode = match a.thread.as_deref().map(|s| s.trim().to_ascii_lowercase()) {
-            None => ThreadMode::Cosmetic,
-            Some(s) if s == "cosmetic" => ThreadMode::Cosmetic,
-            Some(s) if s == "modeled" || s == "modelled" => ThreadMode::Modeled,
-            Some(s) => return Err(CmdError::bad(format!("unknown thread \"{s}\"")).with_hint("cosmetic or modeled")),
-        };
+        h.tap_depth = Qty::opt_expr(&a.tap_depth);
+        h.thread_mode = parse_thread_mode(a.thread.as_deref(), ThreadMode::Cosmetic, "thread")?;
         h.flip = a.flip;
         if let Some(t) = &a.targets {
             h.targets = t.iter().map(|b| self.body_id(b)).collect::<CmdResult<_>>()?;
         }
         let dims = hole_dims(&Evaluator::new(&self.session.doc), &h).map_err(|e| CmdError::invalid(e.to_string()).with_hint("check size / standard / overrides"))?;
         let count = h.locations.len();
-        let id = self.add_checked(FeatureKind::Hole(h), a.name, a.keep_on_error)?;
+        let id = self.add_checked(FeatureKind::Hole(Box::new(h)), a.name, a.keep_on_error)?;
         let mut v = self.feature_result(id)?;
         let callout = self.state().holes.iter().rev().find(|r| r.feature == id).map(|r| r.callout(true)).unwrap_or_default();
         v["hole"] = json!({
@@ -159,4 +155,31 @@ impl Ctx<'_> {
 
 fn r6(v: f64) -> f64 {
     (v * 1e6).round() / 1e6
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Engine;
+    use cad_model::Session;
+
+    #[test]
+    fn inch_hole_face_points_and_negative_pattern_axes_work() {
+        let mut e = Engine::new();
+        let mut s = Session::default();
+        let cmds = [
+            r#"{"cmd": "set_units", "length": "in", "angle": "deg"}"#,
+            r#"{"cmd": "primitive", "shape": "box", "size": [4.0, 4.0, 1.0]}"#,
+            r#"{"cmd": "hole", "face": "top", "points": [[1.0, 0.0]], "diameter": 0.5, "end": "through"}"#,
+            r#"{"cmd": "primitive", "shape": "box", "size": [0.5, 0.5, 0.5], "position": [0.0, 0.0, 2.0], "op": "new"}"#,
+            r#"{"cmd": "pattern", "type": "linear", "bodies": ["Part 2"], "direction": "-X", "count": 2, "spacing": 1.0}"#,
+        ];
+        let res: Vec<serde_json::Value> = cmds.iter().map(|c| e.execute_str(&mut s, c)).collect();
+        assert!(res.iter().all(|r| r["ok"].as_bool() == Some(true)), "{res:?}");
+        // Plate is 4x4x1 in (101.6 x 101.6 x 25.4 mm); 0.5 in hole removes pi * 0.25^2 * 1 = 0.19635 in^3 -> ~15.80365 in^3.
+        let hole_vol = res[2]["result"]["bodies"][0]["volume"].as_f64().unwrap();
+        assert!((hole_vol - (16.0 - std::f64::consts::PI * 0.25 * 0.25)).abs() < 0.02, "hole_vol={hole_vol}");
+        // Pattern along -X creates copy centered at x = -1 in (`bbox.min[0] == -1.25`).
+        let pat_bodies = res[4]["result"]["bodies"].as_array().unwrap();
+        assert!(pat_bodies.iter().any(|b| (b["bbox"]["min"][0].as_f64().unwrap() + 1.25).abs() < 1e-4), "{pat_bodies:?}");
+    }
 }

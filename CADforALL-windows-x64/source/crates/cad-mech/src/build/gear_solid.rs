@@ -128,32 +128,37 @@ pub fn build_gear(feature: u64, s: &GearSpec) -> MResult<Solid> {
     if s.kind.has_bore() && bore_extent(&s.bore) >= min_section_radius(s, &d) * 0.98 {
         return invalid(format!("bore (with keyway) does not fit inside the root diameter {:.3} mm", 2.0 * min_section_radius(s, &d)));
     }
-    let region = gear_region(s, hub.is_none())?;
     let w = s.face_width;
     let body = match s.kind {
-        GearType::Spur | GearType::Internal | GearType::Rack => {
-            let none = |_: f64| 0.0;
-            let st = Stack { feature, stations: vec![0.0, w], motion: Motion::Twist(&none), moving: vec![false; region.holes.len() + 1] };
-            stack_solid(&st, &region, tp)?
+        GearType::WormWheel => super::worm_wheel::hobbed_worm_wheel(feature, s, tp, hub.is_none())?,
+        _ => {
+            let region = gear_region(s, hub.is_none())?;
+            match s.kind {
+                GearType::Spur | GearType::Internal | GearType::Rack => {
+                    let none = |_: f64| 0.0;
+                    let st = Stack { feature, stations: vec![0.0, w], motion: Motion::Twist(&none), moving: vec![false; region.holes.len() + 1] };
+                    stack_solid(&st, &region, tp)?
+                }
+                GearType::Helical | GearType::Herringbone => {
+                    let k = s.hand.sign() * s.helix_angle.tan() / (d.pitch_diameter / 2.0);
+                    let herring = s.kind == GearType::Herringbone;
+                    let twist = move |z: f64| if herring { k * (w / 2.0 - (z - w / 2.0).abs()) } else { k * z };
+                    let total = (k * if herring { w / 2.0 } else { w }).abs();
+                    let step = twist_step(d.outside_diameter / 2.0, 0.02);
+                    let stations = stations(w, total, step, herring);
+                    twisted(feature, &region, stations, &twist, tp)?
+                }
+                GearType::Bevel => super::bevel_solid::bevel_solid(feature, s, &region, tp)?,
+                GearType::Worm => {
+                    let lead = d.lead;
+                    let k = s.hand.sign() * TAU / lead;
+                    let twist = move |z: f64| k * z;
+                    let step = twist_step(d.outside_diameter / 2.0, 0.05);
+                    twisted(feature, &region, stations(w, (k * w).abs(), step, false), &twist, tp)?
+                }
+                GearType::WormWheel => unreachable!(),
+            }
         }
-        GearType::Helical | GearType::Herringbone => {
-            let k = s.hand.sign() * s.helix_angle.tan() / (d.pitch_diameter / 2.0);
-            let herring = s.kind == GearType::Herringbone;
-            let twist = move |z: f64| if herring { k * (w / 2.0 - (z - w / 2.0).abs()) } else { k * z };
-            let total = (k * if herring { w / 2.0 } else { w }).abs();
-            let step = twist_step(d.outside_diameter / 2.0, 0.02);
-            let stations = stations(w, total, step, herring);
-            twisted(feature, &region, stations, &twist, tp)?
-        }
-        GearType::Bevel => super::bevel_solid::bevel_solid(feature, s, &region, tp)?,
-        GearType::Worm => {
-            let lead = d.lead;
-            let k = s.hand.sign() * TAU / lead;
-            let twist = move |z: f64| k * z;
-            let step = twist_step(d.outside_diameter / 2.0, 0.05);
-            twisted(feature, &region, stations(w, (k * w).abs(), step, false), &twist, tp)?
-        }
-        GearType::WormWheel => super::worm_wheel::hobbed_worm_wheel(feature, s, tp)?,
     };
     match hub {
         Some(h) => add_hub(feature, s, body, h.diameter, h.length, w),

@@ -17,6 +17,9 @@ pub struct Station {
     /// Unit directions perpendicular to `d` pointing into each face.
     pub t_l: DVec3,
     pub t_r: DVec3,
+    /// Topological face indices on the left and right of `d`.
+    pub f_l: usize,
+    pub f_r: usize,
     /// Edge owning the segment that starts at this station.
     pub edge: usize,
     /// Normalised arc length along the untrimmed chain (0..1).
@@ -71,33 +74,61 @@ impl Chain {
     /// Remove the part within distance `d` (arc length) of one end and put
     /// an interpolated station exactly at `d`. Returns false when the chain
     /// is too short.
-    pub fn trim(&mut self, at_end: bool, d: f64) -> bool {
+    pub fn trim(&mut self, s: &Solid, at_end: bool, d: f64) -> bool {
         if d <= 0.0 {
             return true;
         }
         if at_end {
             self.stations.reverse();
+            for st in &mut self.stations {
+                st.d = -st.d;
+                std::mem::swap(&mut st.n_l, &mut st.n_r);
+                std::mem::swap(&mut st.t_l, &mut st.t_r);
+                std::mem::swap(&mut st.f_l, &mut st.f_r);
+            }
         }
-        let ok = self.trim_start(d);
+        let ok = self.trim_start(s, d, at_end);
         if at_end {
             self.stations.reverse();
+            for st in &mut self.stations {
+                st.d = -st.d;
+                std::mem::swap(&mut st.n_l, &mut st.n_r);
+                std::mem::swap(&mut st.t_l, &mut st.t_r);
+                std::mem::swap(&mut st.f_l, &mut st.f_r);
+            }
         }
         ok
     }
 
-    fn trim_start(&mut self, d: f64) -> bool {
+    fn trim_start(&mut self, s: &Solid, d: f64, at_end: bool) -> bool {
         let al = self.arc_lengths();
         let Some(k) = al.iter().position(|&a| a > d) else { return false };
         if k + 1 > self.stations.len() || k == 0 {
             return false;
         }
         let (a, b) = (self.stations[k - 1], self.stations[k]);
+        // In forward order station `a` owns segment [a, b]; after reversing for
+        // `at_end`, station `b` was the forward-order start of that segment.
+        let owner = if at_end { b } else { a };
         let t = (d - al[k - 1]) / (al[k] - al[k - 1]).max(1e-300);
-        let mut st = if t < 0.5 { a } else { b };
-        st.p = a.p.lerp(b.p, t);
-        st.u = a.u + (b.u - a.u) * t;
-        // Keep the owning edge of the segment the new station starts.
-        st.edge = a.edge;
+        let p = a.p.lerp(b.p, t);
+        let dir = a.d.lerp(b.d, t).normalize_or(a.d);
+        let n_l = outward_normal(s, owner.f_l, p);
+        let n_r = outward_normal(s, owner.f_r, p);
+        let t_l = n_l.cross(dir).normalize_or_zero();
+        let t_r = dir.cross(n_r).normalize_or_zero();
+        let st = Station {
+            p,
+            d: dir,
+            n_l,
+            n_r,
+            t_l,
+            t_r,
+            f_l: owner.f_l,
+            f_r: owner.f_r,
+            edge: owner.edge,
+            u: a.u + (b.u - a.u) * t,
+        };
         let mut rest = vec![st];
         rest.extend_from_slice(&self.stations[k..]);
         self.stations = rest;
@@ -140,11 +171,9 @@ pub fn build_chain(s: &Solid, e: usize) -> Chain {
         if !fwd {
             p.reverse();
         }
-        let skip = if k == 0 { 0 } else { 1 };
-        pts.extend(p.into_iter().skip(skip).map(|q| (q, ei, fwd)));
-    }
-    if closed && pts.len() > 1 {
-        pts.pop();
+        let is_last_open = !closed && k + 1 == list.len();
+        let take = if is_last_open { p.len() } else { p.len().saturating_sub(1) };
+        pts.extend(p.into_iter().take(take).map(|q| (q, ei, fwd)));
     }
     let n = pts.len();
     let mut stations = Vec::with_capacity(n);
@@ -159,7 +188,7 @@ pub fn build_chain(s: &Solid, e: usize) -> Chain {
         let n_r = outward_normal(s, fr, p);
         let t_l = n_l.cross(d).normalize_or_zero();
         let t_r = d.cross(n_r).normalize_or_zero();
-        stations.push(Station { p, d, n_l, n_r, t_l, t_r, edge: ei, u: 0.0 });
+        stations.push(Station { p, d, n_l, n_r, t_l, t_r, f_l: fl, f_r: fr, edge: ei, u: 0.0 });
     }
     let ends = if closed {
         [None, None]

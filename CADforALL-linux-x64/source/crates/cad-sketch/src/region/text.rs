@@ -2,29 +2,18 @@
 
 use super::SketchRegion;
 use crate::model::Sketch;
-use cad_core::DVec2;
+use cad_core::point_in_poly;
 use std::collections::BTreeSet;
-
-const CHORD: f64 = 1e-3;
-
-fn point_in_poly(p: DVec2, poly: &[DVec2]) -> bool {
-    let mut inside = false;
-    let n = poly.len();
-    for i in 0..n {
-        let (a, b) = (poly[i], poly[(i + n - 1) % n]);
-        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-            inside = !inside;
-        }
-    }
-    inside
-}
 
 /// Is region `r` the filling of a hole of another text region (the inside of an "O")?
 fn fills_hole(r: &SketchRegion, letters: &[&SketchRegion]) -> bool {
+    let chord = (r.area.abs().sqrt() * 1e-3).clamp(1e-6, 0.1);
+    let r_outer = r.region.outer.signed_area(chord).abs();
     letters.iter().filter(|q| q.id != r.id).any(|q| {
         q.region.holes.iter().any(|h| {
-            let poly = h.polyline(CHORD);
-            point_in_poly(r.sample_point, &poly) && (h.signed_area(CHORD).abs() - r.area).abs() <= 1e-2 * r.area.max(1e-12)
+            let poly = h.polyline(chord);
+            point_in_poly(r.sample_point, &poly)
+                && (h.signed_area(chord).abs() - r_outer).abs() <= 1e-2 * r_outer.max(1e-12)
         })
     })
 }

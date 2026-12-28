@@ -22,7 +22,7 @@ pub fn process_pair(ctx: &mut Ctx, ta: u32, tb: u32) {
         return;
     }
     let dir = ctx.normals[ta as usize].cross(ctx.normals[tb as usize]);
-    if sa == [0; 3] || sb == [0; 3] || dir.length_squared() < 1e-20 {
+    if (sa == [0; 3] && sb == [0; 3]) || dir.length_squared() < 1e-20 {
         super::coplanar::process(ctx, ta, tb);
         return;
     }
@@ -70,7 +70,7 @@ fn pick(x: (Pt, f64), y: (Pt, f64), tol: f64, max: bool) -> (Pt, f64) {
     if (x.1 - y.1).abs() > tol {
         return if max { bigger } else { smaller };
     }
-    if y.0.key.rank() < x.0.key.rank() { y } else { x }
+    if (y.0.key.rank(), y.0.key) < (x.0.key.rank(), x.0.key) { y } else { x }
 }
 
 /// Canonical keys of the ends of triangle `t`'s interval on the other plane.

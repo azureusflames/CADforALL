@@ -207,3 +207,72 @@ fn large_scale_sketch_converges() {
     let (a, b) = sk.line_endpoints(l).unwrap();
     assert!(((b - a).length() - 0.005).abs() < 1e-10);
 }
+
+#[test]
+fn cusps_and_ellipse_normal_and_spline_overshoot_converge() {
+    // 1. HorizontalDistance on initially vertical line (dx == 0 cusp) + Angle on parallel lines (0° cusp).
+    let mut sk = Sketch::new();
+    let p0 = sk.add_point(v(0.0, 0.0));
+    let p1 = sk.add_point(v(0.0, 20.0));
+    let p2 = sk.add_point(v(20.0, 0.0));
+    let l1 = sk.add_line_between(p0, p1);
+    let l2 = sk.add_line_between(p0, p2);
+    sk.set_external(p0, true);
+    sk.add_dimension(K::HorizontalDistance { a: p0, b: p1 }, 10.0);
+    assert!(solve(&mut sk).converged);
+    assert!((sk.point_pos(p1).unwrap().x.abs() - 10.0).abs() < 1e-6);
+
+    // Driven HorizontalDistance must measure positive even when b.x < a.x.
+    let mut sk_drv = Sketch::new();
+    let da = sk_drv.add_point(v(10.0, 0.0));
+    let db = sk_drv.add_point(v(0.0, 0.0));
+    let cid = sk_drv.add_dimension(K::HorizontalDistance { a: da, b: db }, 0.0);
+    sk_drv.constraints.get_mut(&cid).unwrap().dimension.as_mut().unwrap().driven = true;
+    assert!(solve(&mut sk_drv).converged);
+    let measured = sk_drv.constraints[&cid].dimension.as_ref().unwrap().value;
+    assert!((measured - 10.0).abs() < 1e-9, "driven horizontal distance must be positive: {measured}");
+
+    let mut sk2 = Sketch::new();
+    let o = sk2.add_point(v(0.0, 0.0));
+    sk2.set_external(o, true);
+    let a = sk2.add_point(v(20.0, 0.0));
+    let b = sk2.add_point(v(30.0, 0.0));
+    let la = sk2.add_line_between(o, a);
+    let lb = sk2.add_line_between(o, b);
+    sk2.add_constraint(K::Horizontal { line: la });
+    sk2.add_dimension(K::Angle { a: la, b: lb, supplementary: false }, 45f64.to_radians());
+    assert!(solve(&mut sk2).converged);
+    let dir_b = sk2.point_pos(b).unwrap().normalize();
+    assert!((dir_b.x - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6);
+    assert!((dir_b.y.abs() - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6);
+
+    // 2. Normal constraint on non-circular ellipse (must NOT pass through center).
+    let mut sk3 = Sketch::new();
+    let ell = sk3.add_ellipse(v(0.0, 0.0), v(10.0, 0.0), 5.0);
+    sk3.set_external(ell, true);
+    let nl = sk3.add_line(v(6.0, 3.0), v(9.0, 7.0));
+    let (np0, np1) = match *sk3.geometry(nl).unwrap() {
+        cad_sketch::Geometry::Line { p1, p2 } => (p1, p2),
+        _ => unreachable!(),
+    };
+    sk3.set_external(np1, true);
+    sk3.add_constraint(K::PointOnCurve { point: np0, curve: ell });
+    sk3.add_constraint(K::Normal { line: nl, curve: ell });
+    assert!(solve(&mut sk3).converged);
+    let q0 = sk3.point_pos(np0).unwrap();
+    let q1 = sk3.point_pos(np1).unwrap();
+    // Ellipse normal at (x, y) is proportional to (x / 10^2, y / 5^2).
+    let n_ell = v(q0.x / 100.0, q0.y / 25.0).normalize();
+    let u_line = (q1 - q0).normalize();
+    assert!(cad_core::cross2(n_ell, u_line).abs() < 1e-6);
+    let _ = (l1, l2);
+
+    // 3. PointOnCurve on spline starting far along endpoint tangent extension ray.
+    let mut sk4 = Sketch::new();
+    let sp = sk4.add_spline(&[v(0.0, 0.0), v(5.0, 0.0), v(10.0, 0.0)], cad_sketch::SplineKind::ControlPoints, 2);
+    sk4.set_external(sp, true);
+    let pt = sk4.add_point(v(25.0, 0.0));
+    sk4.add_constraint(K::PointOnCurve { point: pt, curve: sp });
+    assert!(solve(&mut sk4).converged);
+    assert!((sk4.point_pos(pt).unwrap() - v(10.0, 0.0)).length() < 1e-5);
+}

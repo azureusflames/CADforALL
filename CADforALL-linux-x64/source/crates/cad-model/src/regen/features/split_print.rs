@@ -51,7 +51,12 @@ pub fn run(ctx: &mut Ctx, p: &SplitForPrintFeature) -> RResult<()> {
         return Err(RegenError::Invalid("dowel diameter and length must be positive".into()));
     }
     let f = ctx.feature.0;
-    let mut pieces: Vec<BodyId> = p.bodies.clone();
+    let mut pieces: Vec<BodyId> = Vec::with_capacity(p.bodies.len());
+    for &b in &p.bodies {
+        if !pieces.contains(&b) {
+            pieces.push(b);
+        }
+    }
     for b in &pieces {
         if ctx.state.body(*b).is_none() {
             return Err(RegenError::MissingRef(format!("body {b}")));

@@ -45,16 +45,21 @@ pub fn chain_curves(path: &[Curve3], tol: f64) -> KResult<Vec<Curve3>> {
 
 /// Sample the chained path into stations (corners get a miter).
 /// `max_seg` limits the station spacing (used when twisting).
-pub fn sample_path(curves: &[Curve3], tp: &TessParams, max_seg: f64) -> Vec<PathStation> {
+pub fn sample_path(curves: &[Curve3], tp: &TessParams, max_seg: f64, closed: bool) -> KResult<Vec<PathStation>> {
     let mut st: Vec<PathStation> = Vec::new();
     let mut s = 0.0;
     for (ci, c) in curves.iter().enumerate() {
         let mut pts = c.tessellate(tp.chord_tol, tp.angle_tol);
-        let need = (c.length() / max_seg).ceil() as usize;
-        if need + 1 > pts.len() && !matches!(c, Curve3::Polyline(_)) {
-            pts = (0..=need).map(|i| c.point_at(i as f64 / need as f64)).collect();
+        if max_seg.is_finite() && max_seg > 1e-9 {
+            let need = ((c.length() / max_seg).ceil() as usize).clamp(1, 4096);
+            if need + 1 > pts.len() {
+                pts = (0..=need).map(|i| c.point_at(i as f64 / need as f64)).collect();
+            }
         }
         let n = pts.len();
+        if n < 2 {
+            continue;
+        }
         for (k, p) in pts.iter().enumerate() {
             if ci > 0 && k == 0 {
                 continue;
@@ -67,22 +72,31 @@ pub fn sample_path(curves: &[Curve3], tp: &TessParams, max_seg: f64) -> Vec<Path
         }
         // Corner with the next curve.
         if let Some(nc) = curves.get(ci + 1) {
-            let t_in = c.tangent_at(1.0);
-            let t_out = nc.tangent_at(0.0);
-            let cos = t_in.dot(t_out).clamp(-1.0, 1.0);
             let last = st.last_mut().unwrap();
-            if cos < 1.0 - 1e-6 {
-                let bis = (t_in + t_out).normalize_or(t_out);
-                let bend = (t_out - t_in).normalize();
-                let half = cos.acos() / 2.0;
-                last.t = bis;
-                last.miter = Some((bend, 1.0 / half.cos()));
-            }
+            apply_corner_miter(last, c.tangent_at(1.0), nc.tangent_at(0.0))?;
         }
     }
-    // Polyline tangents (for polyline curves) are fine; smooth closed paths
-    // get the average tangent at the seam.
-    st
+    if closed && !st.is_empty() && let (Some(first_c), Some(last_c)) = (curves.first(), curves.last()) {
+        apply_corner_miter(&mut st[0], last_c.tangent_at(1.0), first_c.tangent_at(0.0))?;
+    }
+    Ok(st)
+}
+
+fn apply_corner_miter(station: &mut PathStation, t_in: DVec3, t_out: DVec3) -> KResult<()> {
+    let cos = t_in.dot(t_out).clamp(-1.0, 1.0);
+    if cos <= -1.0 + 1e-4 {
+        return invalid("sweep path reverses direction by 180 degrees at a corner");
+    }
+    if cos < 1.0 - 1e-6 {
+        let bis = (t_in + t_out).normalize_or(t_out);
+        let bend = (t_out - t_in).normalize_or_zero();
+        let half = cos.acos() / 2.0;
+        station.t = bis;
+        if bend != DVec3::ZERO {
+            station.miter = Some((bend, 1.0 / half.cos()));
+        }
+    }
+    Ok(())
 }
 
 /// Rotation-minimising rotations Q_i (Q_0 = identity) by double reflection.

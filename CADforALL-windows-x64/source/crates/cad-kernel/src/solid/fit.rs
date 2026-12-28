@@ -94,11 +94,15 @@ fn lsq_circle(pts: &[DVec3], tol: f64) -> Option<(DVec3, DVec3, f64)> {
         center = kasa(&outer, mean, x, y).unwrap_or(center);
         r = pts.iter().map(|p| (*p - center).length()).fold(0.0, f64::max);
     }
+    let final_sag = r * 4e-3 + tol;
+    if !center.is_finite() || !r.is_finite() || r <= tol || pts.iter().any(|p| (*p - center).length() < r - final_sag) {
+        return None;
+    }
     Some((center, normal, r))
 }
 
-/// Algebraic (Kasa) circle fit in the plane spanned by x, y through `mean`.
-fn kasa(pts: &[DVec3], mean: DVec3, x: DVec3, y: DVec3) -> Option<DVec3> {
+/// Algebraic (Kåsa) circle fit in the plane spanned by `x`, `y` through `mean`.
+pub(crate) fn kasa(pts: &[DVec3], mean: DVec3, x: DVec3, y: DVec3) -> Option<DVec3> {
     let mut m = cad_core::DMat3::ZERO;
     let mut rhs = DVec3::ZERO;
     for p in pts {
@@ -118,7 +122,7 @@ fn kasa(pts: &[DVec3], mean: DVec3, x: DVec3, y: DVec3) -> Option<DVec3> {
 fn finish_arc(pts: &[DVec3], closed: bool, center: DVec3, normal: DVec3, r: f64) -> Option<Curve3> {
     let mut normal = normal;
     let a = pts[0];
-    let x = (a - center).normalize();
+    let x = (a - center).try_normalize()?;
     let mut sweep = 0.0;
     for w in pts.windows(2) {
         let (p, q) = (w[0] - center, w[1] - center);

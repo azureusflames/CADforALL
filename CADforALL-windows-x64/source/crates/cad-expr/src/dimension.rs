@@ -37,6 +37,9 @@ impl Dim {
 
     /// Raise to a real power; only valid when the resulting exponents are integers.
     pub fn pow(self, n: f64) -> Option<Dim> {
+        if !n.is_finite() {
+            return None;
+        }
         let exp = |e: i8| -> Option<i8> {
             let r = e as f64 * n;
             let ri = r.round();

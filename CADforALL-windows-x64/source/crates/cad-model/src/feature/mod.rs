@@ -87,9 +87,9 @@ pub enum FeatureKind {
     DeleteBodies(DeleteBodiesFeature),
     Primitive(PrimitiveFeature),
     Import(ImportFeature),
-    Gear(GearFeature),
+    Gear(Box<GearFeature>),
     Thread(ThreadFeature),
-    Hole(HoleFeature),
+    Hole(Box<HoleFeature>),
     StandardPart(StandardPartFeature),
     Fit(FitFeature),
     FaceEdit(FaceEditFeature),
@@ -142,16 +142,23 @@ impl FeatureKind {
 
 /// Walk a serialized feature and collect `sketch` / `Feature` / `body` ids.
 fn collect_ids(v: &serde_json::Value, out: &mut Vec<FeatureId>) {
+    let to_feature = |k: &str, n: u64| -> FeatureId {
+        if matches!(k, "body" | "bodies" | "targets" | "tools") {
+            FeatureId(n & 0x0000_FFFF_FFFF_FFFF)
+        } else {
+            FeatureId(n)
+        }
+    };
     match v {
         serde_json::Value::Object(m) => {
             for (k, val) in m {
                 if matches!(k.as_str(), "sketch" | "Feature" | "body" | "bodies" | "targets" | "tools") {
                     if let Some(n) = val.as_u64() {
-                        out.push(FeatureId(n));
+                        out.push(to_feature(k, n));
                     } else if let Some(arr) = val.as_array() {
                         for a in arr {
                             if let Some(n) = a.as_u64() {
-                                out.push(FeatureId(n));
+                                out.push(to_feature(k, n));
                             }
                         }
                     }

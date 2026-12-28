@@ -14,7 +14,13 @@ pub(super) fn place_copies(ctx: &mut Ctx, bodies: &[BodyId], transforms: &[DMat4
     if bodies.is_empty() {
         return Err(RegenError::Invalid("select bodies to pattern".into()));
     }
-    for (bi, b) in bodies.iter().enumerate() {
+    let mut unique: Vec<BodyId> = Vec::with_capacity(bodies.len());
+    for &b in bodies {
+        if !unique.contains(&b) {
+            unique.push(b);
+        }
+    }
+    for (bi, b) in unique.iter().enumerate() {
         let src = ctx.state.body(*b).ok_or_else(|| RegenError::MissingRef(format!("body {b}")))?.solid.clone();
         let mut acc = (*src).clone();
         for (i, m) in transforms.iter().enumerate() {

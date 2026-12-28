@@ -18,9 +18,10 @@ pub(crate) fn corner_frame(sk: &Sketch, c: &Corner) -> SketchResult<(DVec2, DVec
 }
 
 /// Separate the two lines at the corner: line A keeps `end_a`, line B gets its
-/// own point (coincidences between the two end points are removed).
+/// own point (coincidences between the two end points are removed), and drop
+/// stale `Fix` constraints on the shortened lines and moved endpoints.
 pub(crate) fn detach_corner(sk: &mut Sketch, c: &Corner) -> u64 {
-    if c.end_a == c.end_b {
+    let pb = if c.end_a == c.end_b {
         let q = sk.add_point(sk.point_pos(c.end_a).unwrap_or_default());
         if let Some(e) = sk.entities.get_mut(&c.line_b) {
             e.geom.replace_point(c.end_a, q);
@@ -33,12 +34,19 @@ pub(crate) fn detach_corner(sk: &mut Sketch, c: &Corner) -> u64 {
             _ => true,
         });
         c.end_b
-    }
+    };
+    sk.constraints.retain(|_, k| {
+        !matches!(k.kind, ConstraintKind::Fix { entity, .. } if entity == c.line_a || entity == c.line_b || entity == c.end_a || entity == pb)
+    });
+    pb
 }
 
 /// Replace the sharp corner at `point` by an arc of `radius` tangent to both lines.
 /// Adds tangency constraints and a driving radius dimension. Returns the arc id.
 pub fn fillet(sk: &mut Sketch, point: u64, radius: f64) -> SketchResult<u64> {
+    if !radius.is_finite() || radius <= 0.0 {
+        return Err(SketchError::Degenerate("fillet radius must be positive and finite".into()));
+    }
     let c = find_corner(sk, point)?;
     let (p, ua, ub, la, lb) = corner_frame(sk, &c)?;
     let theta = ua.dot(ub).clamp(-1.0, 1.0).acos();

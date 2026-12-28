@@ -128,18 +128,37 @@ impl Surface {
                 let (zp, rp) = (l.dot(axis.z), l - axis.z * l.dot(axis.z));
                 let rho = rp.length();
                 let (a, b) = curve.search_range(axis.o);
-                let d = |t: f64| {
+                let u_of = |v: f64| -> f64 {
+                    if rho < 1e-10 {
+                        return hint.map_or(0.0, |h| h.0);
+                    }
+                    let c = curve.eval(v) - axis.o;
+                    let rc = c - axis.z * c.dot(axis.z);
+                    if rc.length_squared() < 1e-20 {
+                        return hint.map_or(0.0, |h| h.0);
+                    }
+                    rc.cross(rp).dot(axis.z).atan2(rc.dot(rp))
+                };
+                let d_pos = |t: f64| {
                     let c = curve.eval(t) - axis.o;
                     let zc = c.dot(axis.z);
                     (zc - zp).powi(2) + ((c - axis.z * zc).length() - rho).powi(2)
                 };
-                let v = minimize_1d(&d, a, b, 128);
-                let c = curve.eval(v) - axis.o;
-                let mut rc = c - axis.z * c.dot(axis.z);
-                if rc.length_squared() < 1e-20 {
-                    rc = axis.x;
+                let v0 = minimize_1d(&d_pos, a, b, 128);
+                let u0 = u_of(v0);
+                let mut cands = vec![(u0, v0), (wrap(u0 + std::f64::consts::PI, -std::f64::consts::PI, TAU), v0)];
+                if let Some(h) = hint {
+                    cands.push(h);
                 }
-                (rc.cross(rp).dot(axis.z).atan2(rc.dot(rp)), v)
+                let mut best = (u0, v0, f64::INFINITY);
+                for (cu, cv) in cands {
+                    let (ru, rv) = self.gauss_newton(p, cu, cv);
+                    let err = (self.eval(ru, rv) - p).length_squared();
+                    if err < best.2 {
+                        best = (ru, rv, err);
+                    }
+                }
+                (wrap(best.0, -std::f64::consts::PI, TAU), best.1)
             }
             Surface::Extrusion { curve, dir } => {
                 let proj = |q: DVec3| q - *dir * q.dot(*dir);

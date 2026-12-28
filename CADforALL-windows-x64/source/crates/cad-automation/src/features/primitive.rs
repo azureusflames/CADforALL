@@ -16,7 +16,7 @@ impl Ctx<'_> {
         if self.eval_length(q)? <= 0.0 {
             return Err(CmdError::invalid(format!("{name} must be positive")));
         }
-        Ok(Expr::new(q.expr()))
+        Ok(q.to_expr())
     }
 
     pub fn primitive(&mut self, a: Primitive) -> CmdResult<Value> {
@@ -29,7 +29,7 @@ impl Ctx<'_> {
             "cylinder" => PrimitiveShape::Cylinder { radius: self.req(&a.radius, "radius", "cylinder")?, height: self.req(&a.height, "height", "cylinder")? },
             "sphere" => PrimitiveShape::Sphere { radius: self.req(&a.radius, "radius", "sphere")? },
             "cone" => {
-                let r2 = a.r2.as_ref().map(|q| Expr::new(q.expr())).unwrap_or_else(|| Expr::new("0 mm"));
+                let r2 = a.r2.as_ref().map_or_else(|| Expr::new("0 mm"), Qty::to_expr);
                 PrimitiveShape::Cone { r1: self.req(&a.r1, "r1", "cone")?, r2, height: self.req(&a.height, "height", "cone")? }
             }
             "torus" => PrimitiveShape::Torus { major: self.req(&a.major, "major", "torus")?, minor: self.req(&a.minor, "minor", "torus")? },

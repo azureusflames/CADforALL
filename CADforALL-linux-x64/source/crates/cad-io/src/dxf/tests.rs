@@ -101,3 +101,25 @@ fn truncated_never_panics() {
     }
     assert!(read("abc\ndef\n").is_err());
 }
+
+#[test]
+fn bom_trailing_blanks_and_mirrored_ocs_spline_and_text() {
+    let dxf = "\u{feff}  0\r\nSECTION\r\n  2\r\nENTITIES\r\n  0\r\nSPLINE\r\n 71\r\n1\r\n 40\r\n0\r\n 40\r\n0\r\n 40\r\n1\r\n 40\r\n1\r\n 10\r\n5.0\r\n 20\r\n2.0\r\n 10\r\n8.0\r\n 20\r\n4.0\r\n230\r\n-1.0\r\n  0\r\nTEXT\r\n 10\r\n3.0\r\n 20\r\n1.0\r\n 40\r\n2.5\r\n 50\r\n30.0\r\n  1\r\nMirrored\r\n230\r\n-1.0\r\n  0\r\nENDSEC\r\n  0\r\nEOF\r\n\r\n   \n";
+    let d = read(dxf).unwrap();
+    assert_eq!(d.entities.len(), 2);
+    match &d.entities[0].geometry {
+        DxfGeometry::Curve(c) => {
+            assert!(close(c.start(), DVec2::new(-5.0, 2.0)));
+            assert!(close(c.end(), DVec2::new(-8.0, 4.0)));
+        }
+        other => panic!("expected spline, got {other:?}"),
+    }
+    match &d.entities[1].geometry {
+        DxfGeometry::Text { pos, rotation, text, .. } => {
+            assert!(close(*pos, DVec2::new(-3.0, 1.0)));
+            assert!((*rotation - (std::f64::consts::PI - 30.0_f64.to_radians())).abs() < 1e-12);
+            assert_eq!(text, "Mirrored");
+        }
+        other => panic!("expected text, got {other:?}"),
+    }
+}

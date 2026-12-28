@@ -95,28 +95,32 @@ impl Ctx<'_> {
         }
     }
 
-    /// Resolve an axis argument. `sketch` is the default sketch for `{"sketch_line": ..}`.
-    pub fn axis_spec(&self, v: &Value, sketch: Option<FeatureId>) -> CmdResult<AxisRef> {
-        let hint = "axes: \"X\", \"Y\", \"Z\", an edge id, {\"edge\": selector}, {\"face\": selector} (cylinder axis / plane normal), {\"sketch_line\": <entity id>, \"sketch\": ..}, {\"feature\": \"Axis 1\"}";
+    /// Resolve an axis argument plus whether a negative principal axis
+    /// (`"-X"`, `"-Y"`, `"-Z"`) was requested.
+    pub fn axis_spec_signed(&self, v: &Value, sketch: Option<FeatureId>) -> CmdResult<(AxisRef, bool)> {
+        let hint = "axes: \"X\", \"Y\", \"Z\" (or \"-X\", \"-Y\", \"-Z\"), an edge id, {\"edge\": selector}, {\"face\": selector} (cylinder axis / plane normal), {\"sketch_line\": <entity id>, \"sketch\": ..}, {\"feature\": \"Axis 1\"}";
         match v {
             Value::String(s) => match s.trim().to_ascii_uppercase().as_str() {
-                "X" | "+X" | "-X" => Ok(AxisRef::X),
-                "Y" | "+Y" | "-Y" => Ok(AxisRef::Y),
-                "Z" | "+Z" | "-Z" => Ok(AxisRef::Z),
-                _ if is_edge_id(s) => Ok(AxisRef::Edge(self.resolve_edge_id(s)?)),
-                _ if is_face_id(s) => Ok(AxisRef::Face(self.resolve_face_id(s)?)),
+                "X" | "+X" => Ok((AxisRef::X, false)),
+                "-X" => Ok((AxisRef::X, true)),
+                "Y" | "+Y" => Ok((AxisRef::Y, false)),
+                "-Y" => Ok((AxisRef::Y, true)),
+                "Z" | "+Z" => Ok((AxisRef::Z, false)),
+                "-Z" => Ok((AxisRef::Z, true)),
+                _ if is_edge_id(s) => Ok((AxisRef::Edge(self.resolve_edge_id(s)?), false)),
+                _ if is_face_id(s) => Ok((AxisRef::Face(self.resolve_face_id(s)?), false)),
                 _ => Err(CmdError::bad(format!("unknown axis \"{s}\"")).with_hint(hint)),
             },
             Value::Object(o) => {
                 if let Some(e) = o.get("edge") {
-                    return Ok(AxisRef::Edge(self.select_one_edge(e)?));
+                    return Ok((AxisRef::Edge(self.select_one_edge(e)?), false));
                 }
                 if let Some(f) = o.get("face") {
-                    return Ok(AxisRef::Face(self.select_one_face(f)?));
+                    return Ok((AxisRef::Face(self.select_one_face(f)?), false));
                 }
                 if let Some(f) = o.get("feature") {
                     let f: FeatureRef = serde_json::from_value(f.clone()).map_err(|e| CmdError::bad(e.to_string()))?;
-                    return Ok(AxisRef::Feature(self.feature_id(&f)?));
+                    return Ok((AxisRef::Feature(self.feature_id(&f)?), false));
                 }
                 if let Some(l) = o.get("sketch_line") {
                     let sk = match o.get("sketch") {
@@ -128,12 +132,22 @@ impl Ctx<'_> {
                     if !solved.sketch.geometry(entity).is_some_and(|g| g.is_line()) {
                         return Err(CmdError::invalid(format!("sketch entity {entity} is not a line")));
                     }
-                    return Ok(AxisRef::SketchLine(SketchEntityRef { sketch: sk, entity }));
+                    return Ok((AxisRef::SketchLine(SketchEntityRef { sketch: sk, entity }), false));
                 }
                 Err(CmdError::bad(format!("invalid axis {v}")).with_hint(hint))
             }
             _ => Err(CmdError::bad(format!("invalid axis {v}")).with_hint(hint)),
         }
+    }
+
+    /// Resolve an unsigned axis argument. Rejects `"-X"`, `"-Y"`, `"-Z"` when
+    /// the caller cannot preserve axis negation.
+    pub fn axis_spec(&self, v: &Value, sketch: Option<FeatureId>) -> CmdResult<AxisRef> {
+        let (ax, neg) = self.axis_spec_signed(v, sketch)?;
+        if neg {
+            return Err(CmdError::bad(format!("signed axis {v} is not supported here; use \"X\", \"Y\" or \"Z\"")));
+        }
+        Ok(ax)
     }
 
     /// Regions of `sketch`: "auto" (default; skips discs that fill holes), "all",

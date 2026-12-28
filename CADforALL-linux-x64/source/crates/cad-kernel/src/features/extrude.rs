@@ -12,6 +12,9 @@ use std::collections::HashMap;
 /// Solid between `start` and `end` distances along `dir` (end > start).
 /// `draft_angle` > 0 tapers the side faces inward with increasing distance.
 pub fn extrude(feature: u64, plane: &Plane, regions: &[Region2], dir: DVec3, start: f64, end: f64, draft_angle: f64) -> KResult<Solid> {
+    if !dir.is_finite() || !start.is_finite() || !end.is_finite() || !draft_angle.is_finite() {
+        return invalid("extrude parameters must be finite");
+    }
     if dir.length_squared() < 1e-24 {
         return invalid("extrude direction is zero");
     }
@@ -107,6 +110,9 @@ impl Ctx<'_> {
     fn side_surface(&self, c: &Curve2, ends: &[Vec<Vec<DVec2>>; 2], li: usize, l: &crate::tess::SampledLoop, si: usize) -> Surface {
         let parallel = self.dir.dot(self.plane.normal).abs() > 1.0 - 1e-12;
         let pts: Vec<usize> = (0..l.points.len()).filter(|&i| l.edge_segment[i] == si).collect();
+        if pts.is_empty() {
+            return Surface::Faceted;
+        }
         let first = pts[0];
         let last = (pts[pts.len() - 1] + 1) % l.points.len();
         let p3 = |k: usize, i: usize| lift(self.plane, ends[k][li][i], self.dir, self.h[k]);

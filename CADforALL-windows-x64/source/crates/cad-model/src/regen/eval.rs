@@ -70,4 +70,9 @@ impl Evaluator {
     pub fn set_variable(table: &mut VariableTable, name: &str, expr: &str) -> Result<(), String> {
         table.set(name, expr).map_err(|e| e.to_string())
     }
+
+    /// Create or update a variable in a table using explicit document units.
+    pub fn set_variable_with_units(table: &mut VariableTable, name: &str, expr: &str, units: DocUnits) -> Result<(), String> {
+        table.set_with_units(name, expr, units).map_err(|e| e.to_string())
+    }
 }

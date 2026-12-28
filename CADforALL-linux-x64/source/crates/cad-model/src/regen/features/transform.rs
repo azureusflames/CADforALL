@@ -15,7 +15,7 @@ pub fn run(ctx: &mut Ctx, p: &TransformFeature) -> RResult<()> {
     let mut m = DMat4::from_translation(t);
     if let Some((ax, ang)) = &p.rotate {
         let axis = resolve_axis(ctx.state, ax)?;
-        m = m * axis.rotation(ctx.eval.angle(ang)?);
+        m *= axis.rotation(ctx.eval.angle(ang)?);
     }
     if p.copy {
         return place_copies(ctx, &p.bodies, &[m], false);
@@ -23,7 +23,13 @@ pub fn run(ctx: &mut Ctx, p: &TransformFeature) -> RResult<()> {
     if p.bodies.is_empty() {
         return Err(RegenError::Invalid("select bodies".into()));
     }
-    for b in &p.bodies {
+    let mut bodies = Vec::with_capacity(p.bodies.len());
+    for &b in &p.bodies {
+        if !bodies.contains(&b) {
+            bodies.push(b);
+        }
+    }
+    for b in &bodies {
         let s = ctx.state.body(*b).ok_or_else(|| RegenError::MissingRef(format!("body {b}")))?.solid.transformed(&m);
         replace_body(ctx.state, *b, s, ctx.feature);
     }

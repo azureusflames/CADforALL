@@ -42,39 +42,41 @@ fn unit_value(value: f64, u: UnitSuffix) -> Value {
 }
 
 fn eval_node(e: &Expr, ctx: &EvalContext) -> Result<Value, ExprError> {
-    match &e.kind {
-        ExprKind::Literal { value, unit: None } => Ok(Value::bare(*value)),
-        ExprKind::Literal { value, unit: Some(u) } => Ok(unit_value(*value, *u)),
-        ExprKind::Constant(c) => Ok(Value::bare(c.value())),
+    let val = match &e.kind {
+        ExprKind::Literal { value, unit: None } => Value::bare(*value),
+        ExprKind::Literal { value, unit: Some(u) } => unit_value(*value, *u),
+        ExprKind::Constant(c) => Value::bare(c.value()),
         ExprKind::Variable { name, .. } => ctx
             .vars
             .lookup(name)
             .map(|q| Value::new(q.value, q.dim))
-            .ok_or_else(|| ExprError::new(ErrorKind::UnknownVariable(name.clone()), e.span)),
+            .ok_or_else(|| ExprError::new(ErrorKind::UnknownVariable(name.clone()), e.span))?,
         ExprKind::WithUnit(inner, u) => {
             let v = eval_node(inner, ctx)?;
             if !v.dim.is_unitless() {
                 let msg = format!("cannot apply unit '{}' to a value that is already {}", u.unit.name, v.dim);
                 return Err(ExprError::new(ErrorKind::Domain(msg), e.span));
             }
-            Ok(unit_value(v.value, *u))
+            unit_value(v.value, *u)
         }
         ExprKind::Unary(op, inner) => {
             let v = eval_node(inner, ctx)?;
-            Ok(match op {
+            match op {
                 UnaryOp::Neg => v.with(-v.value),
                 UnaryOp::Plus => v,
                 UnaryOp::Not => Value::boolean(!v.truthy()),
-            })
+            }
         }
-        ExprKind::Binary(op, a, b) => binary(*op, a, b, ctx, e.span),
-        ExprKind::Ternary(c, a, b) => choose(c, a, b, ctx),
-        ExprKind::Call(Function::If, args) => choose(&args[0], &args[1], &args[2], ctx),
+        ExprKind::Binary(op, a, b) => binary(*op, a, b, ctx, e.span)?,
+        ExprKind::Ternary(c, a, b) => choose(c, a, b, ctx)?,
+        ExprKind::Call(Function::If, args) => choose(&args[0], &args[1], &args[2], ctx)?,
         ExprKind::Call(f, args) => {
             let vals = args.iter().map(|a| eval_node(a, ctx)).collect::<Result<Vec<_>, _>>()?;
-            apply(*f, vals, ctx.units, e.span)
+            apply(*f, vals, ctx.units, e.span)?
         }
-    }
+    };
+    finite(val.value, e.span)?;
+    Ok(val)
 }
 
 fn choose(c: &Expr, a: &Expr, b: &Expr, ctx: &EvalContext) -> Result<Value, ExprError> {

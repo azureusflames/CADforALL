@@ -28,10 +28,14 @@ thread_local! {
 /// process-wide store, so such JSON deserialises again in this process (used for
 /// undo snapshots and change hashes; never for files).
 pub fn with_compact_blobs<R>(f: impl FnOnce() -> R) -> R {
-    let prev = COMPACT.with(|c| c.replace(true));
-    let r = f();
-    COMPACT.with(|c| c.set(prev));
-    r
+    struct Guard(bool);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            COMPACT.with(|c| c.set(self.0));
+        }
+    }
+    let _guard = Guard(COMPACT.with(|c| c.replace(true)));
+    f()
 }
 
 fn content_key(b: &[u8]) -> String {

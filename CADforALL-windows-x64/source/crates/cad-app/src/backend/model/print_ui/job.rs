@@ -4,7 +4,7 @@ use cad_inspect::print::report::{analyze, BodyReport};
 use cad_inspect::print::PrintSettings;
 use cad_kernel::Solid;
 use cad_model::BodyId;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
 pub struct BodyResult {
@@ -19,6 +19,12 @@ pub struct Results {
     pub settings: PrintSettings,
     pub bodies: Vec<BodyResult>,
     pub key: u64,
+}
+
+pub enum Poll {
+    Pending,
+    Ready(Vec<BodyResult>),
+    Disconnected,
 }
 
 pub struct Job {
@@ -38,8 +44,12 @@ impl Job {
         Job { generation, settings, rx }
     }
 
-    /// Finished results, if any.
-    pub fn poll(&self) -> Option<Vec<BodyResult>> {
-        self.rx.try_recv().ok()
+    /// Finished results, or disconnected if the worker exited without sending.
+    pub fn poll(&self) -> Poll {
+        match self.rx.try_recv() {
+            Ok(v) => Poll::Ready(v),
+            Err(TryRecvError::Empty) => Poll::Pending,
+            Err(TryRecvError::Disconnected) => Poll::Disconnected,
+        }
     }
 }

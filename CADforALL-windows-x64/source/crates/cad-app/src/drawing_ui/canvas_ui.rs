@@ -185,15 +185,17 @@ pub fn moved_annotation(orig: &AnnotationKind, view: Option<&cad_drawing::View>,
         AnnotationKind::Note { position, .. } => position.local += delta / scale,
         AnnotationKind::Leader { points, .. } => points.iter_mut().skip(1).for_each(|p| p.local += delta / scale),
         AnnotationKind::Linear { p1, p2, orientation, offset, .. } => {
-            let n = match orientation {
-                cad_drawing::annotation::LinearOrientation::Horizontal => DVec2::Y,
-                cad_drawing::annotation::LinearOrientation::Vertical => DVec2::NEG_X,
-                cad_drawing::annotation::LinearOrientation::Aligned => {
-                    let d = (p2.local - p1.local).normalize_or_zero();
-                    DVec2::new(-d.y, d.x)
-                }
-            };
-            *offset += delta.dot(n);
+            let map = |p: DVec2| view.map(|v| v.to_sheet(p)).unwrap_or(p);
+            let (q1, q2) = (map(p1.local), map(p2.local));
+            let n = super::dims::linear_normal(q1, q2, *orientation);
+            if matches!(orientation, cad_drawing::annotation::LinearOrientation::Aligned) {
+                *offset += delta.dot(n);
+            } else {
+                let (a, b) = (q1.dot(n), q2.dot(n));
+                let (lo, hi) = (a.min(b), a.max(b));
+                let old_line = if *offset >= 0.0 { hi } else { lo } + *offset;
+                *offset = super::dims::linear_offset_from_coord(lo, hi, old_line + delta.dot(n));
+            }
         }
         AnnotationKind::Angle { radius, .. } => *radius = (*radius + delta.length() * delta.x.signum()).max(3.0),
         _ => return None,

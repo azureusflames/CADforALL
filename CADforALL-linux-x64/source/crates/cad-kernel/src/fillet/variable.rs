@@ -55,13 +55,13 @@ pub fn fillet_with(s: &Solid, feature: u64, edges: &[EdgeTag], spec: &FilletSpec
     if spec.radius_points.iter().any(|(u, r)| !(0.0..=1.0).contains(u) || !r.is_finite() || *r <= 0.0) {
         return invalid("radius points need 0 <= u <= 1 and positive radii");
     }
-    if spec.radius_points.is_empty() && (spec.radius.is_nan() || spec.radius <= 0.0) {
+    if spec.radius_points.is_empty() && (!spec.radius.is_finite() || spec.radius <= 0.0) {
         return invalid("fillet radius must be positive");
     }
     if !spec.setback.is_finite() || spec.setback < 1.0 {
         return invalid("corner setback factor must be >= 1");
     }
-    apply_edge_tools(s, feature, edges, Role::Fillet, &|_, u| Profile::Round(spec.radius_at(u)), spec.setback)
+    apply_edge_tools(s, feature, edges, Role::Fillet, &|_, st| Ok(Profile::Round(spec.radius_at(st.u))), spec.setback)
 }
 
 #[cfg(test)]

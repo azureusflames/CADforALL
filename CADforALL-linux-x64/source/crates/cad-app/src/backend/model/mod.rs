@@ -125,9 +125,9 @@ impl ModelBackend {
         &self.session
     }
 
-    /// A feature dialog or sketch is being edited live (other edits are blocked).
+    /// A feature dialog or sketch is open (other edits are blocked).
     pub(crate) fn editing_live(&self) -> bool {
-        self.dialog.as_ref().is_some_and(|d| d.live.is_some()) || self.sketch.is_some()
+        self.dialog.is_some() || self.sketch.is_some()
     }
 
     fn block_if_live(&self, ctx: &mut BackendCtx) -> bool {
@@ -139,14 +139,22 @@ impl ModelBackend {
     }
 
     /// Replace the whole document (new / open).
-    pub(crate) fn replace_session(&mut self, s: Session) {
-        *self = ModelBackend { files: std::mem::take(&mut self.files), export_ui: std::mem::take(&mut self.export_ui), ..ModelBackend::new(s) };
-        self.files.units_from_doc = true;
+    pub(crate) fn replace_session(&mut self, s: Session, units_from_doc: bool) {
+        self.export_ui.reset();
+        *self = ModelBackend { files: std::mem::take(&mut self.files), ..ModelBackend::new(s) };
+        self.files.units_from_doc = units_from_doc;
     }
 }
 
 impl Backend for ModelBackend {
     fn view(&self) -> BackendView<'_> {
+        let (can_undo, can_redo) = if let Some(sk) = &self.sketch {
+            (sk.editor.can_undo(), sk.editor.can_redo())
+        } else if self.editing_live() {
+            (false, false)
+        } else {
+            (self.session.history.can_undo(), self.session.history.can_redo())
+        };
         BackendView {
             document_name: &self.session.doc.name,
             dirty: self.session.is_dirty(),
@@ -158,8 +166,8 @@ impl Backend for ModelBackend {
             active_tab: self.active_tab,
             sketch_mode: self.sketch.is_some(),
             solver: self.solver.clone(),
-            can_undo: self.session.history.can_undo() && !self.editing_live(),
-            can_redo: self.session.history.can_redo() && !self.editing_live(),
+            can_undo,
+            can_redo,
         }
     }
 

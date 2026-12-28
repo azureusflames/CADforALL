@@ -30,18 +30,19 @@ pub fn is_solid_kind(k: &str) -> bool {
 /// (face entity id, flipped) of every face in a solid / surface model.
 pub fn solid_faces(b: &Builder, solid: u64) -> Vec<(u64, bool)> {
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let Some(e) = b.f.get(solid) else { return out };
     match e.kind() {
-        "MANIFOLD_SOLID_BREP" | "FACETED_BREP" => shell_faces(b, e.arg(1), false, &mut out),
+        "MANIFOLD_SOLID_BREP" | "FACETED_BREP" => shell_faces(b, e.arg(1), false, &mut out, &mut seen, 0),
         "BREP_WITH_VOIDS" => {
-            shell_faces(b, e.arg(1), false, &mut out);
+            shell_faces(b, e.arg(1), false, &mut out, &mut seen, 0);
             for v in e.arg(2).and_then(|v| v.as_list()).unwrap_or(&[]) {
-                shell_faces(b, Some(v), false, &mut out);
+                shell_faces(b, Some(v), false, &mut out, &mut seen, 0);
             }
         }
         "SHELL_BASED_SURFACE_MODEL" => {
             for v in e.arg(1).and_then(|v| v.as_list()).unwrap_or(&[]) {
-                shell_faces(b, Some(v), false, &mut out);
+                shell_faces(b, Some(v), false, &mut out, &mut seen, 0);
             }
         }
         _ => {}
@@ -49,8 +50,18 @@ pub fn solid_faces(b: &Builder, solid: u64) -> Vec<(u64, bool)> {
     out
 }
 
-fn shell_faces(b: &Builder, shell: Option<&Value>, flip: bool, out: &mut Vec<(u64, bool)>) {
+fn shell_faces(
+    b: &Builder,
+    shell: Option<&Value>,
+    flip: bool,
+    out: &mut Vec<(u64, bool)>,
+    seen: &mut std::collections::HashSet<(u64, bool)>,
+    depth: usize,
+) {
     let Some(s) = b.get(shell) else { return };
+    if depth > 32 || !seen.insert((s.id, flip)) {
+        return;
+    }
     match s.kind() {
         "CLOSED_SHELL" | "OPEN_SHELL" | "CONNECTED_FACE_SET" => {
             for f in s.arg(1).and_then(|v| v.as_list()).unwrap_or(&[]) {
@@ -59,7 +70,7 @@ fn shell_faces(b: &Builder, shell: Option<&Value>, flip: bool, out: &mut Vec<(u6
         }
         "ORIENTED_CLOSED_SHELL" | "ORIENTED_OPEN_SHELL" => {
             let o = s.arg(3).and_then(|v| v.as_bool()).unwrap_or(true);
-            shell_faces(b, s.arg(2), flip ^ !o, out);
+            shell_faces(b, s.arg(2), flip ^ !o, out, seen, depth + 1);
         }
         _ => {}
     }

@@ -44,11 +44,13 @@ pub fn part_placement(e: &Evaluator, state: &RegenState, p: &StandardPartFeature
     let (x, y) = (e.length(&p.position[0])?, e.length(&p.position[1])?);
     let off = e.length(&p.offset)?;
     let rot = e.angle(&p.rotation)?;
-    let base = match &p.hole {
+    let (base, flip_in_place) = match &p.hole {
         Some(h) => {
             let tf = thread_face(state, h)?;
-            // Open end: blind holes → the free end; through holes → the end
-            // along the axis direction (flip picks the other one).
+            // Open end: blind holes → the free end (flip reverses orientation
+            // at that open end); through holes → the end along the axis
+            // direction (flip picks the opposite end).
+            let single_free = matches!(tf.free, [true, false] | [false, true]);
             let use_hi = match tf.free {
                 [true, false] => false,
                 [false, true] => true,
@@ -57,11 +59,11 @@ pub fn part_placement(e: &Evaluator, state: &RegenState, p: &StandardPartFeature
             let (t, z) = if use_hi { (tf.extent[1], tf.dir) } else { (tf.extent[0], -tf.dir) };
             // For a hole the part's +Z points out of the material (away from
             // the hole bottom); for a shaft the same rule gives the free end.
-            Plane::from_normal(tf.origin + tf.dir * t, z).to_matrix()
+            (Plane::from_normal(tf.origin + tf.dir * t, z).to_matrix(), single_free && p.flip)
         }
-        None => resolve_plane(state, &p.plane)?.to_matrix(),
+        None => (resolve_plane(state, &p.plane)?.to_matrix(), p.flip),
     };
-    let flip = if p.flip && p.hole.is_none() { DMat4::from_rotation_x(std::f64::consts::PI) } else { DMat4::IDENTITY };
+    let flip = if flip_in_place { DMat4::from_rotation_x(std::f64::consts::PI) } else { DMat4::IDENTITY };
     Ok(base * DMat4::from_translation(DVec3::new(x, y, off)) * DMat4::from_rotation_z(rot) * flip)
 }
 

@@ -49,6 +49,13 @@ struct Ctx<R: Read + Seek> {
     out: Vec<MeshBody>,
 }
 
+fn scale_translation(mut m: DMat4, s: f64) -> DMat4 {
+    m.w_axis.x *= s;
+    m.w_axis.y *= s;
+    m.w_axis.z *= s;
+    m
+}
+
 impl<R: Read + Seek> Ctx<R> {
     fn load(&mut self, path: &str) -> Result<()> {
         if self.parts.contains_key(path) {
@@ -60,7 +67,7 @@ impl<R: Read + Seek> Ctx<R> {
         Ok(())
     }
 
-    fn emit(&mut self, path: &str, id: u32, tf: DMat4, depth: usize) -> Result<()> {
+    fn emit(&mut self, path: &str, id: u32, tf_mm: DMat4, depth: usize) -> Result<()> {
         if depth > 32 {
             return Err(IoError::parse("3MF", "component recursion too deep"));
         }
@@ -73,17 +80,15 @@ impl<R: Read + Seek> Ctx<R> {
         let comps = obj.components.clone();
         if !obj.mesh.triangles.is_empty() {
             let color = obj.material.or(obj.first_tri_material).and_then(|(p, i)| part.palettes.get(&p)?.get(i).copied());
-            let scale = DMat4::from_scale(cad_core::DVec3::splat(s));
             let mut mesh = obj.mesh.clone();
             for p in &mut mesh.positions {
                 *p *= s;
             }
-            let transform = scale * tf * scale.inverse();
-            self.out.push(MeshBody { name: obj.name.clone(), mesh, transform, color });
+            self.out.push(MeshBody { name: obj.name.clone(), mesh, transform: tf_mm, color });
         }
         for c in comps {
             let p = c.path.as_deref().map(|p| p.trim_start_matches('/').to_string()).unwrap_or_else(|| path.to_string());
-            self.emit(&p, c.object, tf * c.transform, depth + 1)?;
+            self.emit(&p, c.object, tf_mm * scale_translation(c.transform, s), depth + 1)?;
         }
         Ok(())
     }
@@ -96,10 +101,19 @@ pub fn read(data: &[u8]) -> Result<Vec<MeshBody>> {
     ctx.root = root_model_path(&mut ctx.zip);
     let root = ctx.root.clone();
     ctx.load(&root)?;
+    let root_scale = unit_scale(&ctx.parts[&root].unit);
     let build = ctx.parts[&root].build.clone();
     if build.is_empty() {
-        // No build section: emit every mesh object once.
-        let mut ids: Vec<u32> = ctx.parts[&root].objects.keys().copied().collect();
+        // No build section: emit top-level objects (not referenced as sub-components in root).
+        let referenced: std::collections::HashSet<u32> = ctx.parts[&root]
+            .objects
+            .values()
+            .flat_map(|o| o.components.iter().filter(|c| c.path.as_deref().is_none_or(|p| p.trim_start_matches('/') == root)).map(|c| c.object))
+            .collect();
+        let mut ids: Vec<u32> = ctx.parts[&root].objects.keys().copied().filter(|id| !referenced.contains(id)).collect();
+        if ids.is_empty() {
+            ids = ctx.parts[&root].objects.keys().copied().collect();
+        }
         ids.sort();
         for id in ids {
             ctx.emit(&root, id, DMat4::IDENTITY, 0)?;
@@ -107,7 +121,7 @@ pub fn read(data: &[u8]) -> Result<Vec<MeshBody>> {
     }
     for item in build {
         let p = item.path.as_deref().map(|p| p.trim_start_matches('/').to_string()).unwrap_or_else(|| root.clone());
-        ctx.emit(&p, item.object, item.transform, 0)?;
+        ctx.emit(&p, item.object, scale_translation(item.transform, root_scale), 0)?;
     }
     Ok(ctx.out)
 }

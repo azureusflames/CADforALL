@@ -137,16 +137,22 @@ impl NurbsSurface {
 /// Expand (multiplicities, distinct knots) and repair common off-by-two
 /// knot vectors (missing end knots).
 pub fn expand_knots(mults: &[i64], knots: &[f64], n_cp: usize, degree: usize) -> Option<Vec<f64>> {
+    if degree < 1 || n_cp <= degree || n_cp > 100_000 || degree > 1000 {
+        return None;
+    }
     if mults.len() != knots.len() || mults.iter().any(|&m| !(0..=1000).contains(&m)) {
         return None;
     }
-    let mut k: Vec<f64> = Vec::new();
+    let want = n_cp.checked_add(degree)?.checked_add(1)?;
+    let mut k: Vec<f64> = Vec::with_capacity(want);
     for (m, v) in mults.iter().zip(knots) {
+        if !v.is_finite() || k.len() + (*m as usize) > want + 2 {
+            return None;
+        }
         for _ in 0..*m {
             k.push(*v);
         }
     }
-    let want = n_cp + degree + 1;
     if k.len() + 2 == want && !k.is_empty() {
         k.insert(0, k[0]);
         k.push(k[k.len() - 1]);
@@ -156,12 +162,15 @@ pub fn expand_knots(mults: &[i64], knots: &[f64], n_cp: usize, degree: usize) ->
 
 /// Knot vector for UNIFORM / QUASI_UNIFORM / BEZIER variants.
 pub fn generated_knots(kind: &str, n_cp: usize, degree: usize) -> Vec<f64> {
+    if degree < 1 || n_cp <= degree || n_cp > 100_000 || degree > 1000 {
+        return Vec::new();
+    }
     let m = n_cp + degree + 1;
     match kind {
         "UNIFORM" => (0..m).map(|i| i as f64 - degree as f64).collect(),
         _ => {
             // clamped uniform (also Bezier when n_cp == degree + 1)
-            let inner = n_cp - degree; // number of spans
+            let inner = n_cp.saturating_sub(degree); // number of spans
             let mut k = vec![0.0; degree + 1];
             for i in 1..inner {
                 k.push(i as f64);

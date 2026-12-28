@@ -34,19 +34,6 @@ pub fn refresh_fillet(d: &mut FeatureDialog) {
     set_visible(d, "smooth", v);
 }
 
-fn text_value(d: &FeatureDialog, key: &str) -> String {
-    match d.field(key).map(|f| &f.kind) {
-        Some(crate::ui::widgets::dialog::FieldKind::Text(s)) => s.clone(),
-        _ => String::new(),
-    }
-}
-
-fn set_text(d: &mut FeatureDialog, key: &str, v: &str) {
-    if let Some(crate::ui::widgets::dialog::FieldKind::Text(s)) = d.field_mut(key).map(|f| &mut f.kind) {
-        *s = v.to_string();
-    }
-}
-
 /// Parse "0: 1 mm; 0.5: 2 mm; 1: 3 mm".
 pub fn parse_radius_points(text: &str) -> Result<Vec<RadiusPoint>, String> {
     let mut out = Vec::new();
@@ -74,7 +61,7 @@ pub fn build_fillet(prefill: Option<&FeatureKind>, pre: &[Selection], _ctx: &Con
         if !f.radius_points.is_empty() {
             set_flag(&mut d, "variable", true);
             let t: Vec<String> = f.radius_points.iter().map(|p| format!("{}: {}", p.u, p.radius.0)).collect();
-            set_text(&mut d, "points", &t.join("; "));
+            set_text(&mut d, "points", t.join("; "));
         }
         set_flag(&mut d, "smooth", f.smooth);
         set_choice(&mut d, "corner", SETBACKS.iter().position(|x| (*x - f.setback).abs() < 1e-9).unwrap_or(0));
@@ -87,7 +74,7 @@ pub fn build_fillet(prefill: Option<&FeatureKind>, pre: &[Selection], _ctx: &Con
 
 pub fn fillet_to_kind(d: &FeatureDialog, r: &FieldRefs, ctx: &ConvCtx) -> Result<FeatureKind, String> {
     let edges = require(edges(refs(r, "edges"), ctx), "edges to fillet")?;
-    let radius_points = if flag(d, "variable") { parse_radius_points(&text_value(d, "points"))? } else { Vec::new() };
+    let radius_points = if flag(d, "variable") { parse_radius_points(&text(d, "points"))? } else { Vec::new() };
     Ok(FeatureKind::Fillet(FilletFeature {
         edges,
         radius: expr(d, "radius")?,

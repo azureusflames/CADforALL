@@ -32,6 +32,9 @@ pub struct SplitPlan {
 }
 
 fn range(mesh: &Mesh, ax: DVec3) -> (f64, f64) {
+    if mesh.positions.is_empty() {
+        return (0.0, 0.0);
+    }
     mesh.positions.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.dot(ax)), h.max(p.dot(ax))))
 }
 
@@ -46,7 +49,7 @@ pub fn section_area(mesh: &Mesh, normal: DVec3, offset: f64) -> f64 {
 fn cuts_along(mesh: &Mesh, ax: DVec3, usable: f64) -> Vec<SplitPlane> {
     let (lo, hi) = range(mesh, ax);
     let ext = hi - lo;
-    if ext <= usable || usable <= 0.0 {
+    if ext <= usable || usable <= 0.0 || !usable.is_finite() {
         return Vec::new();
     }
     let n = (ext / usable).ceil() as usize;
@@ -75,11 +78,23 @@ pub fn plan_split(mesh: &Mesh, up: DVec3, bed: [f64; 3], margin: f64) -> SplitPl
         let (l, h) = range(mesh, a);
         (h - l).max(0.0)
     });
-    let (bx, by) = (bed[0] - 2.0 * margin, bed[1] - 2.0 * margin);
+    if !margin.is_finite() {
+        return SplitPlan { size, fits: false, pieces: 1, planes: Vec::new() };
+    }
+    let margin = margin.max(0.0);
+    let (bx, by, bz) = (bed[0] - 2.0 * margin, bed[1] - 2.0 * margin, bed[2]);
+    let valid_bed = bx > 0.0 && by > 0.0 && bz > 0.0 && bx.is_finite() && by.is_finite() && bz.is_finite();
+    if !valid_bed {
+        return SplitPlan { size, fits: false, pieces: 1, planes: Vec::new() };
+    }
+    let fits_unsplit = size[2] <= bz && ((size[0] <= bx && size[1] <= by) || (size[0] <= by && size[1] <= bx));
+    if fits_unsplit {
+        return SplitPlan { size, fits: true, pieces: 1, planes: Vec::new() };
+    }
     let plan = |ux: f64, uy: f64| {
         let mut planes = cuts_along(mesh, x, ux);
         planes.extend(cuts_along(mesh, y, uy));
-        planes.extend(cuts_along(mesh, z, bed[2]));
+        planes.extend(cuts_along(mesh, z, bz));
         planes
     };
     let pieces = |p: &[SplitPlane]| {

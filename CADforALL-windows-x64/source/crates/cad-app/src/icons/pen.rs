@@ -42,10 +42,16 @@ impl Pen<'_> {
         let pts: Vec<Pos2> = pts.iter().map(|(x, y)| self.p(*x, *y)).collect();
         self.painter.add(Shape::closed_line(pts, self.stroke()));
     }
+    pub fn rect(&self, x0: f32, y0: f32, x1: f32, y1: f32) {
+        self.closed(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+    }
     /// Filled convex polygon (fill colour with alpha) with outline.
     pub fn poly(&self, pts: &[(f32, f32)], fill: Color32) {
         let pts: Vec<Pos2> = pts.iter().map(|(x, y)| self.p(*x, *y)).collect();
         self.painter.add(Shape::Path(PathShape::convex_polygon(pts, fill, self.stroke())));
+    }
+    pub fn fill_rect(&self, x0: f32, y0: f32, x1: f32, y1: f32, fill: Color32) {
+        self.poly(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fill);
     }
     pub fn circle(&self, c: (f32, f32), r: f32) {
         self.painter.circle_stroke(self.p(c.0, c.1), self.s(r), self.stroke());

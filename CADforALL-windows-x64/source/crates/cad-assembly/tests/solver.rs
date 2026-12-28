@@ -143,3 +143,36 @@ fn planar_cylindrical_ball_dof() {
         assert_eq!(degrees_of_freedom(&a).per_instance[&p], dof, "{kind:?}");
     }
 }
+
+#[test]
+fn flip_180_and_animate_pi_and_wide_limits_converge() {
+    use std::f64::consts::PI;
+
+    let mut a = Assembly::new();
+    let g = a.add_fixed_instance("g", part("g"), DMat4::IDENTITY);
+    let p = a.add_instance("p", part("p"), DMat4::IDENTITY);
+    let cg = a.add_connector(g, Frame::default());
+    let cp = a.add_connector(p, Frame::default());
+    let m = a.add_mate(MateKind::Fastened, cp, cg);
+    assert!(solve(&mut a).converged);
+    // Flip 180° (z -> -z saddle point) and reorient 180° (x -> -x saddle point).
+    a.mate_mut(m).unwrap().flip = true;
+    assert!(solve(&mut a).converged);
+    a.mate_mut(m).unwrap().reorient = 2;
+    assert!(solve(&mut a).converged);
+
+    // Revolute driven directly to PI from 0, plus wide limits [0, 270°] at 200°.
+    let mut b = Assembly::new();
+    let bg = b.add_fixed_instance("g", part("g"), DMat4::IDENTITY);
+    let bp = b.add_instance("p", part("p"), DMat4::IDENTITY);
+    let bcg = b.add_connector(bg, Frame::default());
+    let bcp = b.add_connector(bp, Frame::default());
+    let rm = b.add_mate(MateKind::Revolute, bcp, bcg);
+    let rep = animate(&mut b, rm, PI);
+    assert!(rep.converged, "{rep:?}");
+    assert!((mate_value(&b, rm).unwrap().abs() - PI).abs() < 1e-6);
+
+    b.mate_mut(rm).unwrap().limits = Some(cad_assembly::MateLimits { min: 0.0, max: 1.5 * PI });
+    let rep2 = animate(&mut b, rm, 200f64.to_radians());
+    assert!(rep2.converged && rep2.conflicts.is_empty(), "{rep2:?}");
+}

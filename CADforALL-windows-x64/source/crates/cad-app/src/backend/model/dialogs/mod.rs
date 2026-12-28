@@ -13,6 +13,7 @@ mod face_edit;
 mod fit;
 pub mod fields;
 mod gear;
+mod gear_refresh;
 mod hole;
 pub mod hole_refresh;
 mod pattern;
@@ -67,7 +68,7 @@ const SPECS: &[Spec] = &[
     Spec { kind: "plane", build: datum::build_plane, refresh: datum::refresh_plane, to_kind: datum::plane_to_kind },
     Spec { kind: "axis", build: datum::build_axis, refresh: datum::refresh_axis, to_kind: datum::axis_to_kind },
     Spec { kind: "primitive", build: primitive::build, refresh: primitive::refresh, to_kind: primitive::to_kind },
-    Spec { kind: "gear", build: gear::build, refresh: gear::refresh, to_kind: gear::to_kind },
+    Spec { kind: "gear", build: gear::build, refresh: gear_refresh::refresh, to_kind: gear::to_kind },
     Spec { kind: "thread", build: thread::build, refresh: thread::refresh, to_kind: thread::to_kind },
     Spec { kind: "hole", build: hole::build, refresh: hole_refresh::refresh, to_kind: hole::to_kind },
     Spec { kind: "standard_part", build: standard_part::build, refresh: standard_part::refresh, to_kind: standard_part::to_kind },
@@ -163,6 +164,7 @@ pub fn for_feature(f: &FeatureKind, ctx: &ConvCtx) -> Option<Built> {
 
 fn finish(s: &Spec, mut b: Built) -> Built {
     (s.refresh)(&mut b.dialog);
+    b.dialog.sync_active_selection();
     b
 }
 
@@ -188,6 +190,7 @@ pub fn refresh(d: &mut FeatureDialog) {
     if let Some(s) = spec(&d.kind) {
         (s.refresh)(d);
     }
+    d.sync_active_selection();
 }
 
 #[cfg(test)]

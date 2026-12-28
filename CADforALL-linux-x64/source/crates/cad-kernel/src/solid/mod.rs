@@ -3,9 +3,9 @@
 //! `face_ids` index [`Solid::faces`].
 
 mod build;
-mod components;
-mod fit;
-mod topology;
+pub(crate) mod components;
+pub(crate) mod fit;
+pub(crate) mod topology;
 pub(crate) mod weld;
 
 pub use build::FaceDef;

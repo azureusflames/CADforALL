@@ -2,7 +2,7 @@
 //! the input of extrude/revolve/sweep/loft.
 
 use crate::curve2::Curve2;
-use cad_core::{cross2, DVec2};
+use cad_core::{polygon_signed_area_2d, DVec2};
 use serde::{Deserialize, Serialize};
 
 /// One oriented curve segment of a loop, remembering which sketch entity it
@@ -34,12 +34,7 @@ impl Loop2 {
     }
     /// Signed area (positive = CCW).
     pub fn signed_area(&self, tol: f64) -> f64 {
-        let p = self.polyline(tol);
-        let mut a = 0.0;
-        for i in 0..p.len() {
-            a += cross2(p[i], p[(i + 1) % p.len()]);
-        }
-        a * 0.5
+        polygon_signed_area_2d(&self.polyline(tol))
     }
     pub fn reverse(&mut self) {
         self.segments.reverse();
@@ -59,5 +54,23 @@ pub struct Region2 {
 impl Region2 {
     pub fn area(&self, tol: f64) -> f64 {
         self.outer.signed_area(tol).abs() - self.holes.iter().map(|h| h.signed_area(tol).abs()).sum::<f64>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn circle_loop_reverse_flips_winding_and_roundtrips() {
+        let mut lp = Loop2 { segments: vec![Segment2 { curve: Curve2::Circle { center: DVec2::ZERO, radius: 5.0 }, source: 1 }] };
+        let a_ccw = lp.signed_area(1e-3);
+        assert!(a_ccw > 78.0);
+        lp.reverse();
+        let a_cw = lp.signed_area(1e-3);
+        assert!((a_cw + a_ccw).abs() < 1e-6);
+        lp.reverse();
+        assert!(matches!(lp.segments[0].curve, Curve2::Circle { .. }));
+        assert!((lp.signed_area(1e-3) - a_ccw).abs() < 1e-6);
     }
 }

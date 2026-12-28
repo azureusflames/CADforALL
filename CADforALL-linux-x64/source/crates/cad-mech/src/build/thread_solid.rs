@@ -47,7 +47,7 @@ impl ThreadTool {
 /// Build the tool solid (local frame).
 pub fn build_thread_tool(feature: u64, t: &ThreadTool) -> MResult<Solid> {
     let g = &t.geometry;
-    if t.radius <= 0.0 || t.length <= 0.0 {
+    if !t.radius.is_finite() || !t.length.is_finite() || t.radius <= 0.0 || t.length <= 0.0 {
         return invalid("thread radius and length must be positive");
     }
     if !t.internal && g.depth >= t.radius * 0.9 {
@@ -98,17 +98,20 @@ pub fn build_thread_tool(feature: u64, t: &ThreadTool) -> MResult<Solid> {
 /// Run-out fade and chamfer clamp of the tool surface radius at height z.
 fn adjust_radius(t: &ThreadTool, z: f64, r: f64, surf: f64, bottom: f64) -> f64 {
     let d = [z, t.length - z]; // distance from the start / end
+    let ro_sum = t.runout[0].max(0.0) + t.runout[1].max(0.0);
+    let ro_scale = if ro_sum > t.length && ro_sum > 0.0 { t.length / ro_sum } else { 1.0 };
     let mut r = r;
-    for e in 0..2 {
-        if t.runout[e] > 0.0 {
-            r = surf + (r - surf) * runout_depth(d[e] / t.runout[e]);
+    for (&de, &ro) in d.iter().zip(&t.runout) {
+        let eff_ro = ro * ro_scale;
+        if eff_ro > 0.0 {
+            r = surf + (r - surf) * runout_depth(de / eff_ro);
         }
     }
-    for e in 0..2 {
-        if t.chamfer[e] {
+    for (&de, &ch) in d.iter().zip(&t.chamfer) {
+        if ch {
             // 45° cone: full depth at the end face, back to the surface
             // `depth` further in.
-            let lim = bottom - (bottom - surf).signum() * d[e].max(0.0);
+            let lim = bottom - (bottom - surf).signum() * de.max(0.0);
             r = if t.internal { r.max(lim) } else { r.min(lim) };
         }
     }

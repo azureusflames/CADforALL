@@ -281,7 +281,20 @@ fn facet_faces(w: &mut StepWriter, em: &mut Emitter, g: &Geo, fi: usize) -> Vec<
 /// Index of the loop enclosing the largest area (Newell normal length).
 fn outer_loop(s: &Solid, loops: &[Vec<OrientedEdge>]) -> usize {
     let area = |l: &Vec<OrientedEdge>| {
-        let pts: Vec<DVec3> = l.iter().flat_map(|oe| s.edges[oe.edge].points.iter().copied()).collect();
+        let mut pts: Vec<DVec3> = Vec::new();
+        for oe in l {
+            let ep = &s.edges[oe.edge].points;
+            let iter: Box<dyn Iterator<Item = DVec3>> =
+                if oe.forward { Box::new(ep.iter().copied()) } else { Box::new(ep.iter().rev().copied()) };
+            for p in iter {
+                if pts.last().is_none_or(|&prev| (prev - p).length_squared() > 1e-24) {
+                    pts.push(p);
+                }
+            }
+        }
+        if pts.len() > 1 && (pts[0] - *pts.last().unwrap()).length_squared() <= 1e-24 {
+            pts.pop();
+        }
         let mut n = DVec3::ZERO;
         for i in 0..pts.len() {
             n += pts[i].cross(pts[(i + 1) % pts.len()]);

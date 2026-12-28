@@ -7,10 +7,7 @@ use cad_core::{DMat4, DVec3};
 /// Orthonormal (x, y, up): the bed axes for a build direction. For up = ±Z
 /// the bed axes are world X/Y; otherwise X (or Y) projected onto the bed.
 pub fn build_axes(up: DVec3) -> (DVec3, DVec3, DVec3) {
-    let up = up.normalize();
-    let hint = if up.x.abs() < 0.9 { DVec3::X } else { DVec3::Y };
-    let x = (hint - up * hint.dot(up)).normalize();
-    (x, up.cross(x), up)
+    cad_core::orthonormal_basis(up)
 }
 
 /// Angles (radians) of a rotation about world X, then about world Y, that

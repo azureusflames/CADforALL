@@ -89,7 +89,6 @@ fn retrace_seam(pts: &mut [UvPt], sing: &[bool], axis: usize, per: f64) {
         }
         let v = pts[k].uv;
         match first.get(&pts[k].idx) {
-            // Retracing: the next point is the one before the first visit.
             Some(&(j, u)) if (u - v).length() < 1e-9 * per && j >= 1 && k + 1 < pts.len() && pts[k + 1].idx == pts[j - 1].idx => {
                 for p in pts[k..].iter_mut() {
                     let w = ax(p.uv, axis) + per;
@@ -206,72 +205,85 @@ fn bbox_area(l: &[UvPt]) -> f64 {
     (hi - lo).x * (hi - lo).y
 }
 
+fn band_between_two_loops(mut a: Vec<UvPt>, mut b: Vec<UvPt>, ka: i64, per: f64) -> Option<Vec<UvPt>> {
+    if ka < 0 {
+        a.reverse();
+    }
+    let u0 = a[0].uv.x;
+    if winding(&b, 0, per) > 0 {
+        b.reverse();
+    }
+    let start = (0..b.len()).min_by(|&i, &j| {
+        let d = |k: usize| (nearest(b[k].uv.x, u0, per) - u0).abs();
+        d(i).total_cmp(&d(j))
+    })?;
+    b.rotate_left(start);
+    for k in 1..b.len() {
+        b[k].uv.x = nearest(b[k].uv.x, b[k - 1].uv.x, per);
+    }
+    let target = u0 + per;
+    let sh = nearest(b[0].uv.x, target, per) - b[0].uv.x;
+    shift(&mut b, 0, sh);
+    let mut poly = a.clone();
+    poly.push(UvPt { uv: a[0].uv + DVec2::new(per, 0.0), idx: a[0].idx });
+    poly.extend(b.iter().copied());
+    poly.push(UvPt { uv: b[0].uv - DVec2::new(per, 0.0), idx: b[0].idx });
+    Some(poly)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn band_to_natural_limit(
+    s: &Surface,
+    sense: bool,
+    a: Vec<UvPt>,
+    ka: i64,
+    orig_axis: usize,
+    per: f64,
+    pool: &mut Pool,
+    step_u: f64,
+) -> Option<Vec<UvPt>> {
+    let u0 = a[0].uv.x;
+    let sgn = ka as f64;
+    let (lo, hi) = s.natural_limits(1 - orig_axis);
+    let plus = (ka > 0) == sense;
+    let lim = if plus { hi.or(lo)? } else { lo.or(hi)? };
+    let mut poly = a.clone();
+    let end_u = u0 + sgn * per;
+    poly.push(UvPt { uv: DVec2::new(end_u, a[0].uv.y), idx: a[0].idx });
+    let n = ((per / step_u.max(1e-9)).ceil() as usize).clamp(2, 512);
+    let eval = |u: f64, v: f64| if orig_axis == 0 { s.eval(u, v) } else { s.eval(v, u) };
+    let line: Vec<(f64, DVec3)> = (0..=n)
+        .map(|k| {
+            let u = end_u + (u0 - end_u) * k as f64 / n as f64;
+            (u, eval(u, lim))
+        })
+        .collect();
+    let spread = line.iter().map(|(_, p)| (*p - line[0].1).length()).fold(0.0, f64::max);
+    let pole = (spread < 1e-9 * (1.0 + line[0].1.length())).then(|| pool.add(line[0].1));
+    for (u, p) in line {
+        let idx = pole.unwrap_or_else(|| pool.add(p));
+        poly.push(UvPt { uv: DVec2::new(u, lim), idx });
+    }
+    Some(poly)
+}
+
 /// Loops winding around u (coordinates already swapped so the winding axis
 /// is u). `orig_axis` is the real axis of the winding (for natural limits).
 #[allow(clippy::too_many_arguments)]
 fn band(s: &Surface, sense: bool, mut loops: Vec<Vec<UvPt>>, w: Vec<usize>, orig_axis: usize, per: f64, pool: &mut Pool, step: DVec2) -> Option<Vec<Vec<UvPt>>> {
-    let others: Vec<Vec<UvPt>> = (0..loops.len()).filter(|i| !w.contains(i)).map(|i| loops[i].clone()).collect();
-    let mut a = loops[w[0]].clone();
+    let mut others: Vec<Vec<UvPt>> = (0..loops.len()).filter(|i| !w.contains(i)).map(|i| loops[i].clone()).collect();
+    let a = loops[w[0]].clone();
     let ka = winding(&a, 0, per);
     if ka.abs() != 1 {
         return None;
     }
-    let u0 = a[0].uv.x;
-    let mut poly: Vec<UvPt>;
-    match w.len() {
-        2 => {
-            if ka < 0 {
-                a.reverse();
-            }
-            let u0 = a[0].uv.x;
-            let mut b = std::mem::take(&mut loops[w[1]]);
-            if winding(&b, 0, per) > 0 {
-                b.reverse();
-            }
-            let start = (0..b.len()).min_by(|&i, &j| {
-                let d = |k: usize| (nearest(b[k].uv.x, u0, per) - u0).abs();
-                d(i).total_cmp(&d(j))
-            })?;
-            b.rotate_left(start);
-            // Rotation breaks continuity at the old start: unwrap again.
-            for k in 1..b.len() {
-                b[k].uv.x = nearest(b[k].uv.x, b[k - 1].uv.x, per);
-            }
-            let target = u0 + per;
-            let sh = nearest(b[0].uv.x, target, per) - b[0].uv.x;
-            shift(&mut b, 0, sh);
-            poly = a.clone();
-            poly.push(UvPt { uv: a[0].uv + DVec2::new(per, 0.0), idx: a[0].idx });
-            poly.extend(b.iter().copied());
-            poly.push(UvPt { uv: b[0].uv - DVec2::new(per, 0.0), idx: b[0].idx });
-        }
-        1 => {
-            let sgn = ka as f64;
-            let lim_axis = 1 - orig_axis;
-            let (lo, hi) = s.natural_limits(lim_axis);
-            let plus = (ka > 0) == sense;
-            let lim = if plus { hi.or(lo)? } else { lo.or(hi)? };
-            poly = a.clone();
-            let end_u = u0 + sgn * per;
-            poly.push(UvPt { uv: DVec2::new(end_u, a[0].uv.y), idx: a[0].idx });
-            let n = ((per / step.x.max(1e-9)).ceil() as usize).clamp(2, 512);
-            let eval = |u: f64, v: f64| if orig_axis == 0 { s.eval(u, v) } else { s.eval(v, u) };
-            let line: Vec<(f64, DVec3)> = (0..=n).map(|k| {
-                let u = end_u + (u0 - end_u) * k as f64 / n as f64;
-                (u, eval(u, lim))
-            }).collect();
-            let spread = line.iter().map(|(_, p)| (*p - line[0].1).length()).fold(0.0, f64::max);
-            let pole = (spread < 1e-9 * (1.0 + line[0].1.length())).then(|| pool.add(line[0].1));
-            for (u, p) in line {
-                let idx = pole.unwrap_or_else(|| pool.add(p));
-                poly.push(UvPt { uv: DVec2::new(u, lim), idx });
-            }
-        }
+    let poly = match w.len() {
+        2 => band_between_two_loops(a, std::mem::take(&mut loops[w[1]]), ka, per)?,
+        1 => band_to_natural_limit(s, sense, a, ka, orig_axis, per, pool, step.x)?,
         _ => return None,
-    }
+    };
     let start = poly.iter().map(|p| p.uv.x).fold(f64::INFINITY, f64::min);
     let mut out = vec![poly];
-    let mut others = others;
     into_window(&mut others, 0, start, per);
     out.extend(others);
     Some(out)
@@ -293,7 +305,6 @@ fn full_domain(s: &Surface, pool: &mut Pool, step: DVec2) -> Option<Vec<Vec<UvPt
     let nv = (((v1 - v0) / step.y.max(1e-9)).ceil() as usize).clamp(2, 256);
     let mut cache: Vec<(DVec3, u32)> = Vec::new();
     let mut idx = |u: f64, v: f64, pool: &mut Pool| -> u32 {
-        // Periodic sides share vertices; singular sides collapse to one.
         let p = s.eval(u, v);
         if let Some(&(_, i)) = cache.iter().find(|(q, _)| (*q - p).length() < 1e-9 * (1.0 + p.length())) {
             return i;

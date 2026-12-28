@@ -54,17 +54,28 @@ impl Surface {
                 self.refine(p, best.1, best.2, (0.0, 1.0), (f64::NEG_INFINITY, f64::INFINITY))
             }
             Surface::Revolution { curve, axis } => {
-                let (e1, e2, d) = frame(axis.dir, cad_core::any_perpendicular(axis.dir));
-                let ang = |x: DVec3| {
+                let (e1, e2, _) = frame(axis.dir, cad_core::any_perpendicular(axis.dir));
+                let ang_rad = |x: DVec3| -> (f64, f64) {
                     let q = x - axis.origin;
-                    q.dot(e2).atan2(q.dot(e1))
+                    let rx = q.dot(e1);
+                    let ry = q.dot(e2);
+                    (ry.atan2(rx), rx.hypot(ry))
                 };
-                let _ = d;
-                let ref_pt = curve.point_at(0.5);
-                let u = ang(p) - ang(ref_pt);
-                let back = axis.rotation(-u).transform_point3(p);
-                let v = curve.closest_param(back);
-                (u, v)
+                let (ang_p, _) = ang_rad(p);
+                let mut best = (f64::INFINITY, 0.0, 0.5);
+                for i in 0..=32 {
+                    let v = i as f64 / 32.0;
+                    let c = curve.point_at(v);
+                    let (ang_c, r_c) = ang_rad(c);
+                    let base_u = if r_c > 1e-12 { ang_p - ang_c } else { 0.0 };
+                    for u in [base_u, base_u + std::f64::consts::PI] {
+                        let d2 = (self.eval(u, v) - p).length_squared();
+                        if d2 < best.0 {
+                            best = (d2, u, v);
+                        }
+                    }
+                }
+                self.refine(p, best.1, best.2, (f64::NEG_INFINITY, f64::INFINITY), (0.0, 1.0))
             }
             Surface::Nurbs(n) => {
                 let (u0, u1) = n.domain_u();
@@ -87,22 +98,50 @@ impl Surface {
         })
     }
 
-    /// Gauss-Newton refinement of a point inversion starting at (u, v).
+    /// Damped Gauss-Newton refinement of a point inversion starting at (u, v).
     fn refine(&self, p: DVec3, mut u: f64, mut v: f64, ur: (f64, f64), vr: (f64, f64)) -> (f64, f64) {
+        let mut best_d2 = (p - self.eval(u, v)).length_squared();
         for _ in 0..30 {
             let r = p - self.eval(u, v);
             let (su, sv) = self.partials(u, v);
-            let (a, b, c) = (su.dot(su), su.dot(sv), sv.dot(sv));
+            let (mut a, b, mut c) = (su.dot(su), su.dot(sv), sv.dot(sv));
             let (g1, g2) = (su.dot(r), sv.dot(r));
-            let det = a * c - b * b;
+            let tr = a + c;
+            if tr < 1e-300 {
+                break;
+            }
+            let mut det = a * c - b * b;
+            if det <= 1e-18 * tr * tr {
+                let lam = 1e-9 * tr;
+                a += lam;
+                c += lam;
+                det = a * c - b * b;
+            }
             if det.abs() < 1e-300 {
                 break;
             }
             let du = (c * g1 - b * g2) / det;
             let dv = (a * g2 - b * g1) / det;
-            u = (u + du).clamp(ur.0, ur.1);
-            v = (v + dv).clamp(vr.0, vr.1);
-            if du.abs() + dv.abs() < 1e-13 {
+            let mut accepted = false;
+            let mut alpha = 1.0;
+            for _ in 0..6 {
+                let nu = (u + alpha * du).clamp(ur.0, ur.1);
+                let nv = (v + alpha * dv).clamp(vr.0, vr.1);
+                let d2 = (p - self.eval(nu, nv)).length_squared();
+                if d2 <= best_d2 {
+                    let step = (nu - u).abs() + (nv - v).abs();
+                    u = nu;
+                    v = nv;
+                    best_d2 = d2;
+                    accepted = true;
+                    if step < 1e-13 {
+                        return (u, v);
+                    }
+                    break;
+                }
+                alpha *= 0.5;
+            }
+            if !accepted {
                 break;
             }
         }

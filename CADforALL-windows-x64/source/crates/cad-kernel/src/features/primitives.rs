@@ -67,7 +67,7 @@ pub fn cylinder(feature: u64, radius: f64, height: f64) -> KResult<Solid> {
 /// Cone / frustum with bottom radius `r1` (z = 0) and top radius `r2`
 /// (z = height). One radius may be zero.
 pub fn cone(feature: u64, r1: f64, r2: f64, height: f64) -> KResult<Solid> {
-    if !(height > 0.0 && r1 >= 0.0 && r2 >= 0.0 && r1.max(r2) > 0.0) {
+    if !(r1.is_finite() && r2.is_finite() && height.is_finite() && height > 0.0 && r1 >= 0.0 && r2 >= 0.0 && r1.max(r2) > 0.0) {
         return invalid("cone dimensions must be positive");
     }
     let mut segs = Vec::new();

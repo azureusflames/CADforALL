@@ -50,9 +50,7 @@ impl Default for HlrOptions {
 
 /// Distance from `p` to segment a–b.
 pub(crate) fn segment_distance(p: DVec2, a: DVec2, b: DVec2) -> f64 {
-    let d = b - a;
-    let t = if d.length_squared() > 0.0 { ((p - a).dot(d) / d.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
-    (a + d * t - p).length()
+    cad_core::point_segment_distance_2d(p, a, b)
 }
 
 /// Run hidden-line removal for one view frame. 2D output is relative to `anchor`.

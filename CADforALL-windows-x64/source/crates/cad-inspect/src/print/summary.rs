@@ -29,16 +29,30 @@ pub fn summary(mesh: &Mesh, s: &PrintSettings) -> PrintSummary {
     let volume = mesh.volume().abs();
     let r = s.filament_diameter * 0.5;
     let (x, y, z) = build_axes(s.up());
-    let size = [x, y, z].map(|a| {
-        let (l, h) = mesh.positions.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.dot(a)), h.max(p.dot(a))));
-        (h - l).max(0.0)
-    });
+    let size = if mesh.positions.is_empty() {
+        [0.0; 3]
+    } else {
+        [x, y, z].map(|a| {
+            let (l, h) = mesh.positions.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.dot(a)), h.max(p.dot(a))));
+            (h - l).max(0.0)
+        })
+    };
+    let filament_m = if r.is_finite() && r > 0.0 {
+        volume / (std::f64::consts::PI * r * r) / 1000.0
+    } else {
+        0.0
+    };
+    let filament_g = if s.density.is_finite() && s.density > 0.0 {
+        volume / 1000.0 * s.density
+    } else {
+        0.0
+    };
     let open = cad_mesh::topology::boundary_edges(mesh).len();
     PrintSummary {
         volume,
         area: mesh.area(),
-        filament_m: volume / (std::f64::consts::PI * r * r) / 1000.0,
-        filament_g: volume / 1000.0 * s.density,
+        filament_m,
+        filament_g,
         size,
         fits_bed: super::orient::fits_bed(mesh, s.up(), s.bed, s.bed_margin),
         watertight: open == 0,

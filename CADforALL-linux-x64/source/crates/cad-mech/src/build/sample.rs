@@ -95,7 +95,7 @@ fn subdivide(c: &Curve2, t0: f64, t1: f64, tol: Tol, depth: u32, out: &mut Vec<f
     let (a, b) = (c.point_at(t0), c.point_at(t1));
     let tm = 0.5 * (t0 + t1);
     let (q1, m, q3) = (c.point_at(0.5 * (t0 + tm)), c.point_at(tm), c.point_at(0.5 * (tm + t1)));
-    let dev = [q1, m, q3].iter().map(|p| seg_dist(*p, a, b)).fold(0.0, f64::max);
+    let dev = [q1, m, q3].iter().map(|p| cad_core::point_segment_distance_2d(*p, a, b)).fold(0.0, f64::max);
     let turn = (m - a).angle_to(b - m).abs();
     if depth < 2 || (depth < 12 && (dev > tol.chord || turn > tol.angle)) {
         subdivide(c, t0, tm, tol, depth + 1, out);
@@ -103,10 +103,4 @@ fn subdivide(c: &Curve2, t0: f64, t1: f64, tol: Tol, depth: u32, out: &mut Vec<f
     } else {
         out.push(t1);
     }
-}
-
-fn seg_dist(p: DVec2, a: DVec2, b: DVec2) -> f64 {
-    let ab = b - a;
-    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-300)).clamp(0.0, 1.0);
-    (a + ab * t - p).length()
 }

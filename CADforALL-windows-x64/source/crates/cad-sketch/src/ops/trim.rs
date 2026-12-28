@@ -34,7 +34,21 @@ pub(crate) fn cuts(sk: &Sketch, entity: u64) -> SketchResult<Vec<Cut>> {
         }
     }
     out.sort_by(|a, b| a.t.total_cmp(&b.t));
-    Ok(out)
+    let dedup_tol = tol * 10.0;
+    let mut deduped: Vec<Cut> = Vec::with_capacity(out.len());
+    for c in out {
+        if deduped.last().is_some_and(|prev| (prev.point - c.point).length() <= dedup_tol) {
+            continue;
+        }
+        deduped.push(c);
+    }
+    if curve.is_closed()
+        && deduped.len() >= 2
+        && (deduped[0].point - deduped[deduped.len() - 1].point).length() <= dedup_tol
+    {
+        deduped.pop();
+    }
+    Ok(deduped)
 }
 
 /// Constrain new point `q` to the cutting curve (coincident with its end point if it is one).
@@ -116,6 +130,7 @@ fn trim_open(sk: &mut Sketch, entity: u64, geom: &Geometry, lo: Option<Cut>, hi:
 
 /// Replace end point `old` of `entity` by a new point at the cut.
 fn replace_end(sk: &mut Sketch, entity: u64, old: u64, cut: &Cut) {
+    sk.constraints.retain(|_, c| !matches!(c.kind, ConstraintKind::Fix { entity: e, .. } if e == entity));
     let q = sk.add_point(cut.point);
     if let Some(en) = sk.entities.get_mut(&entity) {
         en.geom.replace_point(old, q);

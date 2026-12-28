@@ -1,6 +1,7 @@
 //! `thread`: modeled or cosmetic thread on a cylindrical face.
 
 use super::gear::parse_hand;
+use super::parse_thread_mode;
 use crate::engine::Ctx;
 use crate::protocol::args::Qty;
 use crate::protocol::command::Thread;
@@ -8,12 +9,7 @@ use crate::protocol::{CmdError, CmdResult};
 use cad_model::feature::{FeatureKind, ThreadFeature, ThreadLength, ThreadMode, ThreadProfile, ThreadStandard};
 use cad_model::regen::features::thread::{resolve_thread, thread_face};
 use cad_model::regen::Evaluator;
-use cad_model::Expr;
 use serde_json::{json, Value};
-
-fn ex(q: &Qty) -> Expr {
-    Expr::new(q.expr())
-}
 
 impl Ctx<'_> {
     pub fn thread(&mut self, a: Thread) -> CmdResult<Value> {
@@ -25,7 +21,7 @@ impl Ctx<'_> {
         }
         t.size = a.size.clone().unwrap_or_default();
         if let Some(p) = &a.pitch {
-            t.pitch = ex(p);
+            t.pitch = p.to_expr();
         }
         if let Some(p) = &a.profile {
             t.profile = match p.trim().to_ascii_lowercase().as_str() {
@@ -38,31 +34,26 @@ impl Ctx<'_> {
             };
         }
         if let Some(q) = &a.angle {
-            t.angle = ex(q);
+            t.angle = q.to_expr();
         }
         if let Some(q) = &a.depth {
-            t.depth = ex(q);
+            t.depth = q.to_expr();
         }
         t.length = match &a.length {
             None => ThreadLength::Full,
             Some(Qty::Text(s)) if s.trim().eq_ignore_ascii_case("full") => ThreadLength::Full,
-            Some(q) => ThreadLength::Blind(ex(q)),
+            Some(q) => ThreadLength::Blind(q.to_expr()),
         };
         t.internal = a.internal;
         t.hand = parse_hand(a.hand.as_deref())?;
         if let Some(q) = &a.starts {
-            t.starts = ex(q);
+            t.starts = q.to_expr();
         }
-        t.mode = match a.mode.as_deref().map(|s| s.trim().to_ascii_lowercase()) {
-            None => ThreadMode::Modeled,
-            Some(s) if s == "modeled" || s == "modelled" => ThreadMode::Modeled,
-            Some(s) if s == "cosmetic" => ThreadMode::Cosmetic,
-            Some(s) => return Err(CmdError::bad(format!("unknown mode \"{s}\"")).with_hint("modeled or cosmetic")),
-        };
+        t.mode = parse_thread_mode(a.mode.as_deref(), ThreadMode::Modeled, "mode")?;
         t.flip = a.flip;
         t.chamfer = a.chamfer;
         if let Some(q) = &a.runout {
-            t.runout = ex(q);
+            t.runout = q.to_expr();
         }
         // Resolve now so the agent learns which size was chosen.
         let tf = thread_face(self.state(), &face).map_err(|e| CmdError::invalid(e.to_string()))?;

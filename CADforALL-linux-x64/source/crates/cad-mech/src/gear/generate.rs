@@ -45,6 +45,7 @@ pub(crate) enum Kind {
 /// junction point; `root` = `fillet[0]` (or `involute[0]`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HalfFlank {
+    pub base_radius: f64,
     pub root_radius: f64,
     /// Polar angle of the root end point (> 0).
     pub root_angle: f64,
@@ -153,6 +154,7 @@ pub fn generate(c: &RackCutter) -> MResult<HalfFlank> {
         return invalid("tooth flank vanished: tip circle below the root fillet");
     }
     Ok(HalfFlank {
+        base_radius: rb,
         root_radius: y_t,
         root_angle: root.y.atan2(root.x),
         fillet,

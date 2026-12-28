@@ -1,9 +1,50 @@
 //! Dependency-graph algorithms: cycle detection and topological order.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// Dependency map: variable -> variables it references (only known names).
 pub(crate) type Deps = HashMap<String, Vec<String>>;
+
+/// Find the shortest directed cycle starting and ending at `start` (if `start`
+/// itself participates in a cycle), unaffected by unrelated cycles reachable
+/// from `start`.
+pub(crate) fn cycle_containing(deps: &Deps, start: &str) -> Option<Vec<String>> {
+    let first_edges = deps.get(start)?;
+    if first_edges.iter().any(|d| d == start) {
+        return Some(vec![start.to_string(), start.to_string()]);
+    }
+    let mut parent: HashMap<&str, &str> = HashMap::new();
+    let mut q: VecDeque<&str> = VecDeque::new();
+    for d in first_edges {
+        if !parent.contains_key(d.as_str()) {
+            parent.insert(d.as_str(), start);
+            q.push_back(d.as_str());
+        }
+    }
+    while let Some(u) = q.pop_front() {
+        let Some(nexts) = deps.get(u) else { continue };
+        for v in nexts {
+            if v == start {
+                let mut path = vec![start.to_string(), u.to_string()];
+                let mut cur = u;
+                while let Some(&p) = parent.get(cur) {
+                    path.push(p.to_string());
+                    if p == start {
+                        break;
+                    }
+                    cur = p;
+                }
+                path.reverse();
+                return Some(path);
+            }
+            if !parent.contains_key(v.as_str()) {
+                parent.insert(v.as_str(), u);
+                q.push_back(v.as_str());
+            }
+        }
+    }
+    None
+}
 
 /// Find a cycle reachable from `start`; returns the path `a -> b -> ... -> a`.
 pub(crate) fn find_cycle_from(deps: &Deps, start: &str) -> Option<Vec<String>> {

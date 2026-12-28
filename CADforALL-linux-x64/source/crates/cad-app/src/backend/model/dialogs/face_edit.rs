@@ -20,15 +20,11 @@ pub fn offset_dialog() -> FeatureDialog {
 }
 
 pub fn move_dialog() -> FeatureDialog {
-    faces_field("move_face", "Move face", Icon::Cursor)
-        .tip("Select every face of a boss or hole to move it")
-        .quantity("dx", "Translate X", QuantityKind::Length, "5 mm")
-        .quantity("dy", "Translate Y", QuantityKind::Length, "0 mm")
-        .quantity("dz", "Translate Z", QuantityKind::Length, "0 mm")
-        .toggle("rotate", "Rotate", false)
-        .choice("axis_src", "Rotation axis", AXIS_OPTIONS)
-        .selection("axis", "Axis", &[Edge, SketchEntity, Face], Some(1))
-        .quantity("angle", "Angle", QuantityKind::Angle, "10 deg")
+    with_translate_rotate(
+        faces_field("move_face", "Move face", Icon::Cursor).tip("Select every face of a boss or hole to move it"),
+        ["5 mm", "0 mm", "0 mm"],
+        "10 deg",
+    )
 }
 
 pub fn delete_dialog() -> FeatureDialog {
@@ -81,26 +77,13 @@ pub fn build_offset(prefill: Option<&FeatureKind>, pre: &[Selection], _ctx: &Con
 pub fn build_move(prefill: Option<&FeatureKind>, pre: &[Selection], _ctx: &ConvCtx) -> Built {
     let (mut d, mut refs, op) = base(move_dialog(), prefill, pre);
     if let Some(FaceEditOp::Move { translate, rotate }) = op {
-        for (k, e) in ["dx", "dy", "dz"].iter().zip(&translate) {
-            set_expr(&mut d, k, e);
-        }
-        if let Some((ax, ang)) = rotate {
-            set_flag(&mut d, "rotate", true);
-            let (i, a) = axis_refs(&ax);
-            set_choice(&mut d, "axis_src", i);
-            refs.insert("axis".into(), a);
-            set_expr(&mut d, "angle", &ang);
-        }
+        fill_translate_rotate(&mut d, &mut refs, &translate, &rotate);
     }
     Built { dialog: d, refs }
 }
 
 pub fn refresh_move(d: &mut FeatureDialog) {
-    let rot = flag(d, "rotate");
-    let sel = choice(d, "axis_src") == 0;
-    set_visible(d, "axis_src", rot);
-    set_visible(d, "axis", rot && sel);
-    set_visible(d, "angle", rot);
+    refresh_translate_rotate(d);
 }
 
 pub fn build_delete(prefill: Option<&FeatureKind>, pre: &[Selection], _ctx: &ConvCtx) -> Built {
@@ -141,8 +124,7 @@ pub fn offset_to_kind(d: &FeatureDialog, r: &FieldRefs, _ctx: &ConvCtx) -> Resul
 }
 
 pub fn move_to_kind(d: &FeatureDialog, r: &FieldRefs, _ctx: &ConvCtx) -> Result<FeatureKind, String> {
-    let translate = [expr(d, "dx")?, expr(d, "dy")?, expr(d, "dz")?];
-    let rotate = if flag(d, "rotate") { Some((axis(d, "axis_src", r, "axis")?, expr(d, "angle")?)) } else { None };
+    let (translate, rotate) = read_translate_rotate(d, r)?;
     kind(r, FaceEditOp::Move { translate, rotate })
 }
 

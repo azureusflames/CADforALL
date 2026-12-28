@@ -66,6 +66,10 @@ fn style_siblings(p: &Path, bold: bool, italic: bool) -> Vec<PathBuf> {
     sufs.iter().map(|s| p.with_file_name(format!("{base}{s}.{ext}"))).collect()
 }
 
+fn is_native_italic(bytes: &[u8]) -> bool {
+    ttf_parser::Face::parse(bytes, 0).is_ok_and(|f| f.is_italic() || f.is_oblique())
+}
+
 /// Resolve `font` (builtin family or file path) for the requested style.
 pub fn resolve_font(font: &str, bold: bool, italic: bool) -> Result<ResolvedFont, TextError> {
     if let Some(b) = builtin_face(font, bold, italic) {
@@ -79,10 +83,11 @@ pub fn resolve_font(font: &str, bold: bool, italic: bool) -> Result<ResolvedFont
             }
         }
         if bold && italic {
-            // fall back to the bold face with a synthetic slant
+            // fall back to the bold face with a synthetic slant unless it is already italic
             for sib in style_siblings(path, true, false) {
                 if let Some(d) = load_file(&sib) {
-                    return Ok(ResolvedFont { data: FontBytes::Shared(d), synthetic_italic: true });
+                    let synth = !is_native_italic(d.as_slice());
+                    return Ok(ResolvedFont { data: FontBytes::Shared(d), synthetic_italic: synth });
                 }
             }
         }
@@ -91,7 +96,8 @@ pub fn resolve_font(font: &str, bold: bool, italic: bool) -> Result<ResolvedFont
         return Err(TextError::FontNotFound(font.to_string()));
     }
     let d = load_file(path).ok_or_else(|| TextError::BadFont(font.to_string()))?;
-    Ok(ResolvedFont { data: FontBytes::Shared(d), synthetic_italic: italic })
+    let synth = italic && !is_native_italic(d.as_slice());
+    Ok(ResolvedFont { data: FontBytes::Shared(d), synthetic_italic: synth })
 }
 
 #[cfg(test)]

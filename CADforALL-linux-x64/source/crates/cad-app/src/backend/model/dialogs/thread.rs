@@ -5,7 +5,7 @@ use super::fields::*;
 use super::Built;
 use crate::icons::Icon;
 use crate::scene::pick_result::SelectKind;
-use crate::ui::widgets::dialog::{FeatureDialog, FieldKind, QuantityKind};
+use crate::ui::widgets::dialog::{FeatureDialog, QuantityKind};
 use cad_mech::thread::{sizes, ThreadSize};
 use cad_model::feature::{Hand, ThreadFeature, ThreadLength, ThreadMode, ThreadProfile, ThreadStandard};
 use cad_model::regen::features::thread::thread_face;
@@ -26,7 +26,7 @@ fn profile_labels() -> Vec<&'static str> {
 
 pub fn dialog() -> FeatureDialog {
     use QuantityKind::{Angle as A, Count as C, Length as L};
-    let d = FeatureDialog::new("thread", "Thread", Icon::Thread)
+    FeatureDialog::new("thread", "Thread", Icon::Thread)
         .selection("face", "Cylindrical face (shaft or hole)", &[SelectKind::Face], Some(1))
         .choice("standard", "Standard", &std_labels())
         .choice("size", "Size", &["(select a face)"])
@@ -45,33 +45,11 @@ pub fn dialog() -> FeatureDialog {
         .toggle("flip", "Start at the other end", false)
         .toggle("chamfer", "Chamfer free ends (45°)", false)
         .toggle("runout_auto", "Automatic run-out where the thread ends inside (1.5 × pitch)", true)
-        .quantity("runout", "Run-out length (0 = abrupt end)", L, "0 mm");
-    d
+        .quantity("runout", "Run-out length (0 = abrupt end)", L, "0 mm")
 }
 
 fn std_of(d: &FeatureDialog) -> ThreadStandard {
     ThreadStandard::ALL[choice(d, "standard").min(ThreadStandard::ALL.len() - 1)]
-}
-
-fn options(d: &FeatureDialog, key: &str) -> Vec<String> {
-    match d.field(key).map(|f| &f.kind) {
-        Some(FieldKind::Choice { options, .. }) => options.clone(),
-        _ => Vec::new(),
-    }
-}
-
-fn text(d: &FeatureDialog, key: &str) -> String {
-    match d.field(key).map(|f| &f.kind) {
-        Some(FieldKind::Text(s)) | Some(FieldKind::Info { text: s, .. }) => s.clone(),
-        _ => String::new(),
-    }
-}
-
-fn set_text(d: &mut FeatureDialog, key: &str, v: &str) {
-    match d.field_mut(key).map(|f| &mut f.kind) {
-        Some(FieldKind::Text(s)) | Some(FieldKind::Info { text: s, .. }) => *s = v.to_string(),
-        _ => {}
-    }
 }
 
 pub fn build(prefill: Option<&FeatureKind>, pre: &[Selection], _ctx: &ConvCtx) -> Built {
@@ -148,7 +126,7 @@ pub fn refresh_with(d: &mut FeatureDialog, r: &FieldRefs, ctx: &ConvCtx) {
     let tf = match thread_face(ctx.state, &face) {
         Ok(t) => t,
         Err(e) => {
-            set_text(d, "info", &e.to_string());
+            set_text(d, "info", e.to_string());
             return;
         }
     };
@@ -171,12 +149,12 @@ pub fn refresh_with(d: &mut FeatureDialog, r: &FieldRefs, ctx: &ConvCtx) {
         if names.is_empty() {
             names = sizes(std).iter().map(|s| s.name.clone()).collect();
         }
-        let keep = if ctx_now == "prefill" { options(d, "size").first().cloned() } else { None };
+        let keep = if ctx_now == "prefill" { choice_options(d, "size").first().cloned() } else { None };
         let sel = keep.as_ref().and_then(|k| names.iter().position(|n| n == k)).unwrap_or(0);
         d.set_options("size", names, sel);
         set_text(d, "size_ctx", &key);
     }
-    let sel = options(d, "size").get(choice(d, "size")).cloned().unwrap_or_default();
+    let sel = choice_text(d, "size").unwrap_or_default();
     let what = if internal { "Internal" } else { "External" };
     let info = match sizes(std).into_iter().find(|s| s.name == sel) {
         Some(s) => format!("{what} {} · pitch {:.3} mm · face Ø{dia:.2} mm (nominal {} Ø{:.2})", s.name, s.pitch, if internal { "tap drill" } else { "major" }, if internal { s.minor_internal() } else { s.major }),
@@ -191,7 +169,7 @@ pub fn to_kind(d: &FeatureDialog, r: &FieldRefs, _ctx: &ConvCtx) -> Result<Featu
     let size = if std == ThreadStandard::Custom {
         String::new()
     } else {
-        options(d, "size").get(choice(d, "size")).cloned().filter(|s| !s.starts_with('(')).unwrap_or_default()
+        choice_text(d, "size").filter(|s| !s.starts_with('(')).unwrap_or_default()
     };
     let t = ThreadFeature {
         face: Some(face),

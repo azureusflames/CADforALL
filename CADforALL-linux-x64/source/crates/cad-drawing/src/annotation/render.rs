@@ -28,13 +28,13 @@ pub fn render_annotation(a: &Annotation, view: Option<&View>, s: &DimStyle, g: &
             let (q1, q2) = (map(p1.local), map(p2.local));
             let (dir, nrm) = match orientation {
                 LinearOrientation::Horizontal => (DVec2::X, DVec2::Y),
-                LinearOrientation::Vertical => (DVec2::Y, DVec2::NEG_X),
+                LinearOrientation::Vertical => (DVec2::Y, DVec2::X),
                 LinearOrientation::Aligned => {
                     let d = (q2 - q1).normalize_or_zero();
                     (d, DVec2::new(-d.y, d.x))
                 }
             };
-            let base = q1.dot(nrm).max(q2.dot(nrm));
+            let base = if *offset >= 0.0 { q1.dot(nrm).max(q2.dot(nrm)) } else { q1.dot(nrm).min(q2.dot(nrm)) };
             let line_n = if matches!(orientation, LinearOrientation::Aligned) { q1.dot(nrm) + offset } else { base + offset };
             let foot = |q: DVec2| q + nrm * (line_n - q.dot(nrm));
             let (d1, d2) = (foot(q1), foot(q2));

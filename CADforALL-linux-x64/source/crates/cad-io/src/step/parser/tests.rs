@@ -35,4 +35,21 @@ fn truncated_never_panics() {
     let deep = format!("ISO-10303-21;DATA;#1=X({}1{});ENDSEC;", "(".repeat(1000), ")".repeat(1000));
     let f = parse(&deep).unwrap();
     assert_eq!(f.errors, 1);
+
+    // Unterminated binary literal `"` and mid-UTF-8 control escape sequences must never panic.
+    let _ = parse("ISO-10303-21;DATA;#1=X(\"0101");
+    let utf8_escapes = "ISO-10303-21;DATA;#1=CARTESIAN_POINT('\\S\\é\\X\\é\\X2\\00é',(0.,0.,0.));ENDSEC;END-ISO-10303-21;";
+    assert!(parse(utf8_escapes).is_ok());
+
+    // Cyclic ORIENTED_CLOSED_SHELL and invalid B_SPLINE_CURVE degree > n_cp must not overflow or panic.
+    let bad_topo = "ISO-10303-21;HEADER;ENDSEC;DATA;\
+#1=ORIENTED_CLOSED_SHELL('',*,#2,.T.);\
+#2=ORIENTED_CLOSED_SHELL('',*,#1,.T.);\
+#3=MANIFOLD_SOLID_BREP('cyc',#1);\
+#4=CARTESIAN_POINT('',(0.,0.,0.));\
+#5=CARTESIAN_POINT('',(1.,0.,0.));\
+#6=BEZIER_CURVE('',5,(#4,#5),.UNSPECIFIED.,.F.,.F.);\
+#7=EDGE_CURVE('',#4,#5,#6,.T.);\
+ENDSEC;END-ISO-10303-21;";
+    let _ = crate::step::read(bad_topo);
 }

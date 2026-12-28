@@ -34,7 +34,7 @@ fn decode_png(b: &[u8]) -> Result<RgbaImage, String> {
     let mut buf = vec![0; r.output_buffer_size().ok_or("PNG too large")?];
     let info = r.next_frame(&mut buf).map_err(|e| e.to_string())?;
     let (w, h) = (info.width, info.height);
-    let n = (w * h) as usize;
+    let expected = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)).ok_or("PNG dimensions overflow")?;
     let src = &buf[..info.buffer_size()];
     let pixels: Vec<u8> = match info.color_type {
         png::ColorType::Rgba => src.to_vec(),
@@ -43,7 +43,7 @@ fn decode_png(b: &[u8]) -> Result<RgbaImage, String> {
         png::ColorType::Grayscale => src.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
         png::ColorType::Indexed => return Err("indexed PNG was not expanded".into()),
     };
-    if pixels.len() != n * 4 {
+    if pixels.len() != expected {
         return Err("unexpected PNG buffer size".into());
     }
     Ok(RgbaImage { width: w, height: h, pixels })
@@ -57,10 +57,12 @@ fn decode_jpeg(b: &[u8]) -> Result<RgbaImage, String> {
     let mut dec = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(b), opts);
     let pixels = dec.decode().map_err(|e| format!("{e:?}"))?;
     let (w, h) = dec.dimensions().ok_or("JPEG without size")?;
-    if pixels.len() != w * h * 4 {
+    let expected = w.checked_mul(h).and_then(|n| n.checked_mul(4)).ok_or("JPEG dimensions overflow")?;
+    let (wu, hu) = (u32::try_from(w).map_err(|_| "JPEG too wide")?, u32::try_from(h).map_err(|_| "JPEG too tall")?);
+    if pixels.len() != expected {
         return Err("unexpected JPEG buffer size".into());
     }
-    Ok(RgbaImage { width: w as u32, height: h as u32, pixels })
+    Ok(RgbaImage { width: wu, height: hu, pixels })
 }
 
 /// Decode PNG or JPEG file bytes.

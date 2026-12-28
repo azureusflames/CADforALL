@@ -49,7 +49,7 @@ pub fn build(m: &Mate, new: bool) -> FeatureDialog {
         *selected = (m.reorient % 4) as usize;
     }
     d.editing = (!new).then_some(m.id.0);
-    update_visibility(&mut d);
+    update_visibility(&mut d, &crate::settings::units::UnitSettings::default());
     d
 }
 
@@ -59,7 +59,7 @@ pub fn kind_of(d: &FeatureDialog) -> MateKind {
 }
 
 /// Limits only for kinds with a primary value, and only when enabled.
-pub fn update_visibility(d: &mut FeatureDialog) {
+pub fn update_visibility(d: &mut FeatureDialog, units: &crate::settings::units::UnitSettings) {
     let kind = kind_of(d);
     let has = kind.primary_value().is_some();
     let on = d.flag("limits").unwrap_or(false);
@@ -70,9 +70,24 @@ pub fn update_visibility(d: &mut FeatureDialog) {
             f.visible = vis;
         }
     }
-    for key in ["min", "max"] {
-        if let Some(crate::ui::widgets::dialog::Field { kind: crate::ui::widgets::dialog::FieldKind::Quantity { kind: qk, .. }, .. }) = d.field_mut(key) {
-            *qk = limit_kind(kind);
+    let new_qk = limit_kind(kind);
+    let vars = d.variables.clone();
+    for (key, sign) in [("min", -1.0_f64), ("max", 1.0_f64)] {
+        if let Some(crate::ui::widgets::dialog::Field { kind: crate::ui::widgets::dialog::FieldKind::Quantity { kind: qk, expr, value, .. }, .. }) = d.field_mut(key)
+            && *qk != new_qk
+        {
+            *qk = new_qk;
+            let parsed = crate::ui::widgets::dialog::parse_quantity_with(expr, new_qk, units, &vars);
+            if let Ok(v) = parsed {
+                *value = Ok(v);
+            } else {
+                let def = match kind.primary_value() {
+                    Some(ValueKind::Angle) => sign * std::f64::consts::PI,
+                    _ => sign * 10.0,
+                };
+                *expr = limit_text(kind, def);
+                *value = Ok(def);
+            }
         }
     }
 }
@@ -143,11 +158,12 @@ mod tests {
         m.flip = true;
         m.offset.distance = 2.0;
         let mut d = build(&m, true);
+        let mm = crate::settings::units::UnitSettings::default();
         assert!(d.field("min").is_some_and(|f| !f.visible));
         if let Some(FieldKind::Toggle(on)) = d.field_mut("limits").map(|f| &mut f.kind) {
             *on = true;
         }
-        update_visibility(&mut d);
+        update_visibility(&mut d, &mm);
         assert!(d.field("min").is_some_and(|f| f.visible));
         let mut m2 = m.clone();
         write(&d, &mut m2).unwrap();
@@ -155,11 +171,31 @@ mod tests {
         let l = m2.limits.unwrap();
         assert!((l.min + std::f64::consts::PI).abs() < 1e-9 && (l.max - std::f64::consts::PI).abs() < 1e-9);
         set_choice(&mut d, "kind", 0); // Fastened
-        update_visibility(&mut d);
+        update_visibility(&mut d, &mm);
         assert!(d.field("limits").is_some_and(|f| !f.visible));
         write(&d, &mut m2).unwrap();
         assert_eq!(m2.kind, MateKind::Fastened);
         assert_eq!(m2.name, "Fastened 1");
         assert!(m2.limits.is_none());
+
+        // Switching from an angular mate (Revolute) to a linear mate (Slider) must re-sync limit units
+        // using the active document's UnitSettings (e.g. inches for bare numbers).
+        let inches = crate::settings::units::UnitSettings { length: cad_core::LengthUnit::Inch, ..mm.clone() };
+        let mut d_rev = build(&m, true);
+        if let Some(FieldKind::Toggle(on)) = d_rev.field_mut("limits").map(|f| &mut f.kind) {
+            *on = true;
+        }
+        if let Some(FieldKind::Quantity { expr, .. }) = d_rev.field_mut("max").map(|f| &mut f.kind) {
+            *expr = "2".into();
+        }
+        update_visibility(&mut d_rev, &inches);
+        let slider_idx = MATE_KINDS.iter().position(|(k, _)| *k == MateKind::Slider).unwrap();
+        set_choice(&mut d_rev, "kind", slider_idx);
+        update_visibility(&mut d_rev, &inches);
+        assert!(d_rev.is_valid(), "limits should re-sync from deg to inches: {:?}", d_rev.field("min"));
+        let mut m_slider = m.clone();
+        write(&d_rev, &mut m_slider).unwrap();
+        let lim = m_slider.limits.unwrap();
+        assert!((lim.min + 10.0).abs() < 1e-9 && (lim.max - 50.8).abs() < 1e-9, "{lim:?}");
     }
 }

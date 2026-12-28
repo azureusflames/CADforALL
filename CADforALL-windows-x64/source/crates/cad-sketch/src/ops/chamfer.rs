@@ -10,7 +10,7 @@ use crate::model::Sketch;
 pub fn chamfer(sk: &mut Sketch, point: u64, d1: f64, d2: f64) -> SketchResult<u64> {
     let c = find_corner(sk, point)?;
     let (p, ua, ub, la, lb) = corner_frame(sk, &c)?;
-    if d1 <= 0.0 || d2 <= 0.0 || d1 >= la || d2 >= lb {
+    if !d1.is_finite() || !d2.is_finite() || d1 <= 0.0 || d2 <= 0.0 || d1 >= la || d2 >= lb {
         return Err(SketchError::Degenerate("chamfer distance out of range".into()));
     }
     let pb = detach_corner(sk, &c);

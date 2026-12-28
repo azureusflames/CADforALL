@@ -2,7 +2,7 @@
 
 use crate::engine::{r6, Ctx};
 use crate::protocol::{CmdError, CmdResult};
-use cad_core::{DVec2, Plane};
+use cad_core::{point_in_poly, DVec2, Plane};
 use cad_model::feature::FeatureKind;
 use cad_model::FeatureId;
 use cad_sketch::{Geometry, Sketch, SketchRegion, SolveStatus};
@@ -10,18 +10,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 const CHORD: f64 = 1e-3;
-
-fn point_in_poly(p: DVec2, poly: &[DVec2]) -> bool {
-    let mut inside = false;
-    let n = poly.len();
-    for i in 0..n {
-        let (a, b) = (poly[i], poly[(i + n - 1) % n]);
-        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-            inside = !inside;
-        }
-    }
-    inside
-}
 
 /// Regions that exactly fill a hole of another region ("islands"): a plate
 /// with circles yields the plate-with-holes region plus one disc per hole.

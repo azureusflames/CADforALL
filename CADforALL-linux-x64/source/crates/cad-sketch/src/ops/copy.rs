@@ -51,9 +51,11 @@ pub(crate) fn copy_entities(
             continue;
         }
         let mut g = e.geom.clone();
-        for (old, new) in &point_map {
-            g.replace_point(*old, *new);
-        }
+        g.visit_point_refs_mut(|p| {
+            if let Some(&np) = point_map.get(p) {
+                *p = np;
+            }
+        });
         if flip && let Geometry::Arc { start, end, .. } = &mut g {
             // a mirrored arc runs the other way: swap its ends to keep the orientation flag
             std::mem::swap(start, end);

@@ -115,8 +115,12 @@ pub fn run(ctx: &mut Ctx, p: &HoleFeature) -> RResult<()> {
             let start = if dims.csink.is_some() { 0.0 } else { shoulder };
             let room = match p.end {
                 HoleEnd::Blind => depth - start - 0.02 * pitch,
-                _ => exit.unwrap_or(depth) - start,
+                HoleEnd::UpToNext => exit.unwrap_or(depth) - start,
+                HoleEnd::ThroughAll => through_length(ctx.state, &bodies, s.origin, s.dir) - start,
             };
+            if room <= 1e-6 {
+                return Err(RegenError::Invalid(format!("hole {} is too shallow to tap", i + 1)));
+            }
             let length = match opt_len(e, &p.tap_depth)? {
                 Some(l) if l <= 0.0 => return Err(RegenError::Invalid("tap depth must be positive".into())),
                 Some(l) if p.end == HoleEnd::Blind && l > room + 0.02 * pitch + 1e-9 => {

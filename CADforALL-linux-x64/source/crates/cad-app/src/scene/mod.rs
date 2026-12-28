@@ -22,6 +22,15 @@ pub use sketch::{SketchDimension, SketchEntity, SketchGeom, SketchOverlay, Sketc
 pub use sketch_decor::{ConstraintGlyph, DecorLabel, DecorLine, DecorRole, GlyphState, SketchDecor, SnapGlyph, SnapGlyphKind};
 
 use cad_core::BBox3;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_SCENE_REVISION: AtomicU64 = AtomicU64::new(1);
+
+/// Allocate a globally monotonic [`RenderScene::revision`] so Part Studio and
+/// Assembly scenes never collide in renderer, pick, or section caches.
+pub fn next_scene_revision() -> u64 {
+    NEXT_SCENE_REVISION.fetch_add(1, Ordering::Relaxed)
+}
 
 /// Everything the 3D viewport draws (besides grid/triad/background which come from settings).
 #[derive(Clone, Debug, Default)]
@@ -59,6 +68,6 @@ impl RenderScene {
 
     /// Mark geometry as changed.
     pub fn touch(&mut self) {
-        self.revision = self.revision.wrapping_add(1);
+        self.revision = next_scene_revision();
     }
 }

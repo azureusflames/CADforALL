@@ -72,10 +72,29 @@ impl<'a> RefMap<'a> {
                 Some(SceneRef::Edge { body: e.body.0, edge: i as u64 })
             }
             Selection::Vertex { body, point } => {
-                let (_, dm) = self.mesh(body.0)?;
                 let p = cad_core::DVec3::from_array(*point);
-                let i = dm.vertices.iter().position(|v| v.distance(p) < 1e-9)?;
-                Some(SceneRef::Vertex { body: body.0, vertex: i as u64 })
+                if body.0 != 0
+                    && let Some((_, dm)) = self.mesh(body.0)
+                    && let Some(i) = dm.vertices.iter().position(|v| v.distance(p) < 1e-9)
+                {
+                    return Some(SceneRef::Vertex { body: body.0, vertex: i as u64 });
+                }
+                for b in &self.state.bodies {
+                    if let Some(dm) = self.cache.peek(&b.solid)
+                        && let Some(i) = dm.vertices.iter().position(|v| v.distance(p) < 1e-6)
+                    {
+                        return Some(SceneRef::Vertex { body: b.id.0, vertex: i as u64 });
+                    }
+                }
+                if p.length() < 1e-9 {
+                    return Some(SceneRef::Origin);
+                }
+                let mut h = std::hash::DefaultHasher::new();
+                use std::hash::{Hash, Hasher};
+                for c in point {
+                    c.to_bits().hash(&mut h);
+                }
+                Some(SceneRef::Vertex { body: ids::STORED_POINT_BODY, vertex: h.finish() })
             }
             Selection::Region(r) => {
                 let sk = self.state.sketches.get(&r.sketch)?;

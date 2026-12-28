@@ -36,6 +36,16 @@ impl Solid {
         if mesh.triangles.is_empty() {
             return Err(KernelError::EmptyResult);
         }
+        if defs.is_empty() || mesh.face_ids.len() != mesh.triangles.len() {
+            return Err(KernelError::InvalidInput("mesh face_ids length mismatch or empty face table".into()));
+        }
+        let npos = mesh.positions.len();
+        let ndefs = defs.len() as u32;
+        if mesh.triangles.iter().any(|t| t.iter().any(|&v| v as usize >= npos || !mesh.positions[v as usize].is_finite()))
+            || mesh.face_ids.iter().any(|&f| f >= ndefs)
+        {
+            return Err(KernelError::InvalidInput("mesh vertex or face index out of bounds".into()));
+        }
         let tol = weld_tol(&mesh);
         let (positions, triangles, kept) = weld_mesh(&mesh.positions, &mesh.triangles, tol);
         let face_ids: Vec<u32> = kept.iter().map(|&i| mesh.face_ids[i]).collect();

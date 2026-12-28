@@ -71,6 +71,11 @@ impl ModelBackend {
         Arc::new(d.variables.evaluated_values(cad_expr::DocUnits::new(d.units.length, d.units.angle)))
     }
 
+    pub(crate) fn doc_unit_settings(&self, fallback: &crate::settings::units::UnitSettings) -> crate::settings::units::UnitSettings {
+        let u = &self.session.doc.units;
+        crate::settings::units::UnitSettings { length: u.length, angle: u.angle, ..fallback.clone() }
+    }
+
     /// Current viewport selection as model references.
     pub(crate) fn preselection(&self, sel: &[SceneRef]) -> Vec<Selection> {
         let map = RefMap::new(self.base_state(), &self.cache);
@@ -123,6 +128,8 @@ impl ModelBackend {
         let Built { mut dialog, refs } = built;
         dialog.editing = editing.map(|f| f.0);
         dialog.variables = self.variables_snapshot();
+        let doc_units = self.doc_unit_settings(ctx.units);
+        dialog.reparse_quantities(&doc_units);
         self.dialog = Some(DialogSession { live, refs: FieldRefs::new(), items: HashMap::new(), dxf_path: None, hole_click: None });
         let map = RefMap::new(self.base_state(), &self.cache);
         let mut items = HashMap::new();
@@ -139,7 +146,9 @@ impl ModelBackend {
             ds.items = items;
         }
         dialogs::refresh(&mut dialog);
+        dialog.reparse_quantities(&doc_units);
         self.refresh_with_model(&mut dialog);
+        dialog.reparse_quantities(&doc_units);
         self.fill_labels(&mut dialog);
         dialog.error = self.apply_preview(&dialog);
         self.sync.force = true;
@@ -186,9 +195,13 @@ impl ModelBackend {
         if self.dialog.is_none() {
             return;
         }
+        d.variables = self.variables_snapshot();
+        let doc_units = self.doc_unit_settings(ctx.units);
+        d.reparse_quantities(&doc_units);
         self.apply_hole_click(&mut d);
         self.sync_dialog_refs(&mut d);
         dialogs::refresh(&mut d);
+        d.reparse_quantities(&doc_units);
         if d.kind == "sketch" {
             let refs = self.dialog.as_ref().map(|s| s.refs.clone()).unwrap_or_default();
             if let Some(p) = dialogs::fields::plane(dialogs::fields::refs(&refs, "plane")) {
@@ -199,6 +212,7 @@ impl ModelBackend {
             }
         }
         self.refresh_with_model(&mut d);
+        d.reparse_quantities(&doc_units);
         self.fill_labels(&mut d);
         d.error = self.apply_preview(&d);
         self.sync.force = true;

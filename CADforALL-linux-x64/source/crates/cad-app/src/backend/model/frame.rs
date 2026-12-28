@@ -45,9 +45,14 @@ impl ModelBackend {
         if self.files.seen_units == Some(now) || self.editing_live() {
             return;
         }
+        let first_sync = self.files.seen_units.is_none();
         self.files.seen_units = Some(now);
         if (doc.length, doc.angle) != now {
-            self.session.edit("Change units", |d| d.units = DocumentUnits { length: now.0, angle: now.1 });
+            if first_sync && !self.session.is_dirty() && self.session.path.is_none() {
+                self.session.doc.units = DocumentUnits { length: now.0, angle: now.1 };
+            } else {
+                self.session.edit("Change units", |d| d.units = DocumentUnits { length: now.0, angle: now.1 });
+            }
             self.sync.force = true;
         }
     }

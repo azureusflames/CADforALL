@@ -1,7 +1,7 @@
 //! Threaded heat-set inserts for 3D-printed parts.
 
 use super::shapes::{self, internal_thread, tap_drill, Profile};
-use super::{unknown_size, ThreadMark};
+use super::{require_row, ThreadMark};
 use crate::catalog::PartSpec;
 use crate::error::{invalid, PResult};
 use crate::tables::misc::{InsertRow, INSERTS};
@@ -9,7 +9,7 @@ use cad_core::DVec3;
 use cad_kernel::Solid;
 
 pub fn row(spec: &PartSpec) -> PResult<InsertRow> {
-    INSERTS.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&INSERTS, spec, |r| r.size)
 }
 
 /// Insert from z = 0 (top, flush with the face) down to z = −l: two knurl

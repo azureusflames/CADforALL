@@ -54,6 +54,9 @@ fn planar_faces(mesh: &Mesh, min_area: f64) -> Vec<(u32, DVec3, f64)> {
 }
 
 fn extents(mesh: &Mesh, up: DVec3) -> [f64; 3] {
+    if mesh.positions.is_empty() {
+        return [0.0; 3];
+    }
     let (x, y, z) = super::frame::build_axes(up);
     let mut lo = [f64::MAX; 3];
     let mut hi = [f64::MIN; 3];
@@ -69,12 +72,22 @@ fn extents(mesh: &Mesh, up: DVec3) -> [f64; 3] {
 /// Footprint fits the bed in some rotation about the build axis (the
 /// minimum-area bounding rectangle is approximated by 5° steps).
 pub fn fits_bed(mesh: &Mesh, up: DVec3, bed: [f64; 3], margin: f64) -> bool {
+    if !margin.is_finite() {
+        return false;
+    }
+    let margin = margin.max(0.0);
+    let (bx, by) = (bed[0] - 2.0 * margin, bed[1] - 2.0 * margin);
+    if bx <= 0.0 || by <= 0.0 || bed[2] <= 0.0 || !bx.is_finite() || !by.is_finite() || !bed[2].is_finite() {
+        return false;
+    }
+    if mesh.positions.is_empty() {
+        return true;
+    }
     let e = extents(mesh, up);
     if e[2] > bed[2] {
         return false;
     }
     let (x, y, _) = super::frame::build_axes(up);
-    let (bx, by) = (bed[0] - 2.0 * margin, bed[1] - 2.0 * margin);
     (0..36).any(|k| {
         let a = (k as f64 * 5.0).to_radians();
         let (u, v) = (x * a.cos() + y * a.sin(), y * a.cos() - x * a.sin());
@@ -129,4 +142,16 @@ pub fn rank_orientations(mesh: &Mesh, s: &PrintSettings) -> Vec<OrientationCandi
         .collect();
     out.sort_by(|a, b| a.score.total_cmp(&b.score));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nan_margin_rejected_in_fits_bed_and_plan_split() {
+        let m = cad_mesh::primitives::cuboid(DVec3::ZERO, DVec3::splat(10.0));
+        assert!(!fits_bed(&m, DVec3::Z, [200.0, 200.0, 200.0], f64::NAN));
+        assert!(!super::super::bed::plan_split(&m, DVec3::Z, [200.0, 200.0, 200.0], f64::NAN).fits);
+    }
 }

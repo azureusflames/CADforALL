@@ -101,7 +101,9 @@ impl Curve3 {
             }
             Curve3::Polyline(p) => {
                 let h = 1e-6;
-                (polyline_at(p, (t + h).min(1.0)) - polyline_at(p, (t - h).max(0.0))) / (2.0 * h)
+                let (t0, t1) = ((t - h).max(0.0), (t + h).min(1.0));
+                let dt = t1 - t0;
+                if dt > 0.0 { (polyline_at(p, t1) - polyline_at(p, t0)) / dt } else { DVec3::ZERO }
             }
         }
     }
@@ -154,7 +156,12 @@ impl Curve3 {
                 let d = *b - *a;
                 return ((p - *a).dot(d) / d.length_squared().max(1e-300)).clamp(0.0, 1.0);
             }
-            Curve3::Polyline(pts) => (pts.len() - 1) * 4,
+            Curve3::Polyline(pts) => {
+                if pts.len() < 2 {
+                    return 0.0;
+                }
+                (pts.len() - 1) * 4
+            }
             _ => 64,
         };
         let mut best = (f64::INFINITY, 0.0);
@@ -171,7 +178,9 @@ impl Curve3 {
             let c = self.point_at(t) - p;
             let d1 = self.derivative_at(t);
             let h = 1e-5;
-            let d2 = (self.derivative_at((t + h).min(1.0)) - self.derivative_at((t - h).max(0.0))) / (2.0 * h);
+            let (t0, t1) = ((t - h).max(0.0), (t + h).min(1.0));
+            let dt = (t1 - t0).max(1e-300);
+            let d2 = (self.derivative_at(t1) - self.derivative_at(t0)) / dt;
             let f = c.dot(d1);
             let df = d1.length_squared() + c.dot(d2);
             if df.abs() < 1e-300 {
@@ -196,8 +205,8 @@ impl Curve3 {
             Curve3::Line { a, b } => Curve3::Line { a: *b, b: *a },
             Curve3::Arc { center, normal, x_dir, radius, sweep } => {
                 let e = self.end();
-                let _ = x_dir;
-                Curve3::Arc { center: *center, normal: *normal, x_dir: (e - *center).normalize(), radius: *radius, sweep: -sweep }
+                let xd = (e - *center).try_normalize().unwrap_or(*x_dir);
+                Curve3::Arc { center: *center, normal: *normal, x_dir: xd, radius: *radius, sweep: -sweep }
             }
             Curve3::Ellipse { center, major, minor, start, end } => {
                 Curve3::Ellipse { center: *center, major: *major, minor: *minor, start: *end, end: *start }
@@ -215,9 +224,22 @@ impl Curve3 {
             Curve3::Arc { center, normal, x_dir, radius, sweep } => {
                 let x = tv(x_dir);
                 let y = tv(&normal.cross(*x_dir));
-                let scale = x.length();
-                let n = x.cross(y).normalize();
-                Curve3::Arc { center: tp(center), normal: n, x_dir: x.normalize(), radius: radius * scale, sweep: *sweep }
+                let (lx, ly) = (x.length(), y.length());
+                let max_l = lx.max(ly);
+                if max_l <= 1e-30 {
+                    return Curve3::Arc { center: tp(center), normal: *normal, x_dir: *x_dir, radius: 0.0, sweep: *sweep };
+                }
+                if (lx - ly).abs() > 1e-9 * max_l || x.dot(y).abs() > 1e-9 * lx * ly {
+                    return Curve3::Ellipse {
+                        center: tp(center),
+                        major: x * *radius,
+                        minor: y * *radius,
+                        start: 0.0,
+                        end: *sweep,
+                    };
+                }
+                let n = x.cross(y).try_normalize().unwrap_or(*normal);
+                Curve3::Arc { center: tp(center), normal: n, x_dir: x / lx, radius: radius * lx, sweep: *sweep }
             }
             Curve3::Ellipse { center, major, minor, start, end } => {
                 Curve3::Ellipse { center: tp(center), major: tv(major), minor: tv(minor), start: *start, end: *end }
@@ -251,6 +273,9 @@ fn polyline_locate(p: &[DVec3], t: f64) -> (usize, f64) {
 }
 
 fn polyline_at(p: &[DVec3], t: f64) -> DVec3 {
+    if p.is_empty() {
+        return DVec3::ZERO;
+    }
     if p.len() == 1 {
         return p[0];
     }

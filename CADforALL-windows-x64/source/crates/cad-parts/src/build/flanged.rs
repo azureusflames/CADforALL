@@ -6,7 +6,7 @@
 
 use super::screws::shank;
 use super::shapes::{self, axial_hole, chamfered_hex, external_thread, internal_thread, root_diameter, tap_drill, Profile};
-use super::{unknown_size, ThreadMark};
+use super::{require_row, ThreadMark};
 use crate::catalog::PartSpec;
 use crate::error::{invalid, PResult};
 use crate::tables::nuts_extra::{FlangeNutRow, ISO4161};
@@ -16,11 +16,11 @@ use cad_core::DVec3;
 use cad_kernel::{BoolOp, Solid};
 
 pub fn bolt_row(spec: &PartSpec) -> PResult<FlangeBoltRow> {
-    ISO4162.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&ISO4162, spec, |r| r.size)
 }
 
 pub fn nut_row(spec: &PartSpec) -> PResult<FlangeNutRow> {
-    ISO4161.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&ISO4161, spec, |r| r.size)
 }
 
 /// Cone height above the rim: 25° from the rim Ø to 0.45 s, at most

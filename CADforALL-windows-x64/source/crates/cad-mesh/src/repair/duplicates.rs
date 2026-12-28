@@ -35,10 +35,10 @@ pub fn remove_duplicate_faces(mesh: &Mesh) -> Mesh {
         }
     }
     let mut m = Mesh { positions: mesh.positions.clone(), triangles: Vec::new(), face_ids: Vec::new() };
-    for i in 0..mesh.triangles.len() {
-        if keep[i] {
+    for (i, &kept) in keep.iter().enumerate() {
+        if kept {
             m.triangles.push(mesh.triangles[i]);
-            m.face_ids.push(mesh.face_ids[i]);
+            m.face_ids.push(mesh.face_ids.get(i).copied().unwrap_or(0));
         }
     }
     m

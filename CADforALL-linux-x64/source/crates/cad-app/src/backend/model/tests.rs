@@ -131,3 +131,51 @@ fn assembly_tab_hosts_editor_and_part_library() {
     assert_eq!(b.active_kind(), crate::commands::DocKind::Drawing);
     assert_eq!(b.view().tabs.len(), 3);
 }
+
+#[test]
+fn scene_revisions_are_disjoint_and_three_point_plane_and_var_gear_roundtrip() {
+    let mut b = ModelBackend::with_demo_model();
+    let studio_rev = b.view().scene.revision;
+    run(&mut b, AppCommand::Document(crate::commands::DocCommand::New(crate::commands::DocKind::Assembly)), &[], None);
+    b.update_asm_scene();
+    let asm_rev = b.view().scene.revision;
+    assert_ne!(studio_rev, asm_rev);
+
+    // Switch back to Part Studio 1, define `#mod_val = 2 mm`, add a 3-point plane and a `#mod_val` gear, then edit both.
+    let st_id = b.studio;
+    run(&mut b, AppCommand::Document(crate::commands::DocCommand::Activate(st_id.0)), &[], None);
+    b.session.set_variable("mod_val", "2 mm").unwrap();
+    let plane_feat = b
+        .session
+        .add_feature(
+            st_id,
+            cad_model::FeatureKind::Plane(cad_model::feature::PlaneFeature {
+                def: cad_model::feature::PlaneDef::ThreePoints {
+                    points: [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 5.0]],
+                },
+                flip: false,
+            }),
+            Some("3pt".into()),
+        )
+        .unwrap();
+    let g = cad_model::feature::GearFeature {
+        size: cad_model::feature::GearSize::Module(cad_model::Expr::new("#mod_val")),
+        ..Default::default()
+    };
+    let gear_feat = b.session.add_feature(st_id, cad_model::FeatureKind::Gear(Box::new(g)), Some("GearVar".into())).unwrap();
+    b.refresh();
+
+    // Edit 3-point plane and immediately confirm OK -> all 3 stored points must survive.
+    let ev = run(&mut b, AppCommand::Tree(TreeCommand::Edit(plane_feat.0)), &[], None);
+    let dlg = ev.into_iter().find_map(|e| if let BackendEvent::OpenDialog(d) = e { Some(d) } else { None }).unwrap();
+    assert_eq!(dlg.selection_items("points").len(), 3);
+    let ev2 = run(&mut b, AppCommand::Dialog(crate::commands::DialogCommand::Ok), &[], Some(&dlg));
+    assert!(ev2.contains(&BackendEvent::CloseDialog));
+
+    // Edit `#mod_val` gear -> `#mod_val` parses against document variables (`is_valid() == true`) and OK succeeds.
+    let ev3 = run(&mut b, AppCommand::Tree(TreeCommand::Edit(gear_feat.0)), &[], None);
+    let gdlg = ev3.into_iter().find_map(|e| if let BackendEvent::OpenDialog(d) = e { Some(d) } else { None }).unwrap();
+    assert!(gdlg.is_valid(), "gear dialog with #mod_val should be valid: {:?}", gdlg.field("module"));
+    let ev4 = run(&mut b, AppCommand::Dialog(crate::commands::DialogCommand::Ok), &[], Some(&gdlg));
+    assert!(ev4.contains(&BackendEvent::CloseDialog));
+}

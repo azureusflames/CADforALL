@@ -17,7 +17,7 @@ pub fn remove_collinear(faces: &mut [PolyFace], pos: &[DVec3], tol: f64) {
             }
         }
     }
-    let removable: HashSet<u32> = nbrs
+    let mut cands: Vec<u32> = nbrs
         .iter()
         .filter(|(_, s)| s.len() == 2)
         .filter(|&(&v, s)| {
@@ -30,14 +30,24 @@ pub fn remove_collinear(faces: &mut [PolyFace], pos: &[DVec3], tol: f64) {
         })
         .map(|(&v, _)| v)
         .collect();
-    if removable.is_empty() {
+    if cands.is_empty() {
         return;
     }
-    for f in faces.iter_mut() {
-        for l in f.loops.iter_mut() {
-            let kept: Vec<u32> = l.iter().copied().filter(|v| !removable.contains(v)).collect();
-            if kept.len() >= 3 {
-                *l = kept;
+    cands.sort_unstable();
+    // Remove vertices one at a time, only when every loop containing `v` keeps
+    // at least 3 vertices, so adjacent faces never desync along shared edges.
+    for v in cands {
+        let safe_in_all = faces.iter().all(|f| {
+            f.loops.iter().all(|l| {
+                let count_v = l.iter().filter(|&&x| x == v).count();
+                count_v == 0 || l.len() > 2 + count_v
+            })
+        });
+        if safe_in_all {
+            for f in faces.iter_mut() {
+                for l in f.loops.iter_mut() {
+                    l.retain(|&x| x != v);
+                }
             }
         }
     }

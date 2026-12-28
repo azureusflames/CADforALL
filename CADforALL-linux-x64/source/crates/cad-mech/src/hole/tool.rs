@@ -39,7 +39,7 @@ pub fn face_index(hole: usize, part: u64) -> u64 {
 /// Inverse of [`face_index`]: (hole, part).
 pub fn decode_face_index(index: u64) -> Option<(usize, u64)> {
     let h = index >> 8;
-    (h >= 1 && h < (1 << 24)).then(|| ((h - 1) as usize, index & 0xff))
+    (1..(1 << 24)).contains(&h).then(|| ((h - 1) as usize, index & 0xff))
 }
 
 /// End of the drilled cylinder.
@@ -105,7 +105,7 @@ impl HoleTool {
 /// The closed half profile in (radius, depth) coordinates, CCW.
 pub fn hole_profile(t: &HoleTool, hole: usize) -> MResult<Region2> {
     let r = t.diameter / 2.0;
-    if !(r > 0.0) || !(t.depth > 0.0) {
+    if !r.is_finite() || r <= 0.0 || !t.depth.is_finite() || t.depth <= 0.0 {
         return invalid("hole diameter and depth must be positive");
     }
     let shoulder = t.shoulder_depth();
@@ -142,7 +142,7 @@ pub fn hole_profile(t: &HoleTool, hole: usize) -> MResult<Region2> {
             pts.push((p(0.0, t.depth), part::AXIS));
         }
         HoleBottom::Point(a) => {
-            if !(a > 0.0 && a < std::f64::consts::PI) {
+            if !a.is_finite() || a <= 0.0 || a >= std::f64::consts::PI {
                 return invalid("drill point angle must be between 0° and 180°");
             }
             pts.push((p(r, t.depth), part::TIP));

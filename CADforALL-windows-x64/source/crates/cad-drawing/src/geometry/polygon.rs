@@ -1,32 +1,20 @@
-//! Small 2D polygon helpers.
+//! Small 2D polygon helpers (delegated to `cad_core`).
 
 use cad_core::DVec2;
 
 /// Signed area (CCW positive).
 pub fn loop_area(l: &[DVec2]) -> f64 {
-    let n = l.len();
-    (0..n).map(|i| l[i].perp_dot(l[(i + 1) % n])).sum::<f64>() * 0.5
+    cad_core::polygon_signed_area_2d(l)
 }
 
 /// Crossing-number point-in-polygon test.
 pub fn point_in_loop(p: DVec2, l: &[DVec2]) -> bool {
-    let n = l.len();
-    let mut inside = false;
-    for i in 0..n {
-        let (a, b) = (l[i], l[(i + 1) % n]);
-        if (a.y > p.y) != (b.y > p.y) {
-            let x = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
-            if x > p.x {
-                inside = !inside;
-            }
-        }
-    }
-    inside
+    cad_core::point_in_poly(p, l)
 }
 
 /// Even-odd test over several loops.
 pub fn point_in_loops(p: DVec2, loops: &[Vec<DVec2>]) -> bool {
-    loops.iter().filter(|l| point_in_loop(p, l)).count() % 2 == 1
+    cad_core::point_in_loops_even_odd(p, loops)
 }
 
 #[cfg(test)]

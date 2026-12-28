@@ -4,7 +4,7 @@
 
 use crate::topology::{edge_key, EdgeKey};
 use crate::Mesh;
-use cad_core::DVec3;
+use cad_core::{DVec3, PointGrid3};
 use std::collections::HashMap;
 
 /// Canonical key of an intersection point (the entities that create it).
@@ -51,19 +51,21 @@ pub struct Ctx {
     pub tris: Vec<[u32; 3]>,
     pub fids: Vec<u32>,
     pub normals: Vec<DVec3>,
+    /// Number of input vertices before constructed intersection points.
+    pub n_input: u32,
     /// Number of triangles of A (B's triangles follow).
     pub na: usize,
     pub eps: f64,
     pub keys: HashMap<PKey, u32>,
     pub edge_pts: HashMap<EdgeKey, Vec<u32>>,
+    /// All mesh edges known to contain a given point id (accumulated across
+    /// distinct keys that snap to the same point).
+    pub pt_edges: HashMap<u32, Vec<EdgeKey>>,
     pub work: HashMap<u32, TriWork>,
     /// Segments lying on a triangle edge: (edge, p, q).
     pub edge_marks: Vec<(EdgeKey, u32, u32)>,
-    /// Spatial hash of created intersection points (geometric dedup: two
-    /// keys yielding points within tolerance — e.g. an edge crossing two
-    /// nearly coplanar triangles — must share one id, or the intersection
-    /// curve breaks and patches leak).
-    pub point_grid: HashMap<(i64, i64, i64), Vec<u32>>,
+    /// Spatial hash of created intersection points (geometric dedup).
+    pub point_grid: PointGrid3,
 }
 
 impl Ctx {
@@ -75,6 +77,7 @@ impl Ctx {
         let mut fids = a.face_ids.clone();
         fids.extend_from_slice(&b.face_ids);
         let pts = a.positions.clone();
+        let n_input = pts.len() as u32;
         let normals = tris
             .iter()
             .map(|t| crate::geom::tri_unit_normal(pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]))
@@ -84,13 +87,15 @@ impl Ctx {
             tris,
             fids,
             normals,
+            n_input,
             na: a.triangles.len(),
             eps,
             keys: HashMap::new(),
             edge_pts: HashMap::new(),
+            pt_edges: HashMap::new(),
             work: HashMap::new(),
             edge_marks: Vec::new(),
-            point_grid: HashMap::new(),
+            point_grid: PointGrid3::new(eps * 2.0),
         }
     }
 
@@ -127,7 +132,8 @@ impl Ctx {
             return Pt { key, id: v };
         }
         if let Some(&id) = self.keys.get(&key) {
-            return Pt { key, id };
+            let eff_key = if id < self.n_input { PKey::V(id) } else { key };
+            return Pt { key: eff_key, id };
         }
         let p = match key {
             PKey::EP(e, t) => self.edge_plane_point(e, t),
@@ -145,44 +151,25 @@ impl Ctx {
             .iter()
             .flat_map(|e| [e.0, e.1])
             .find(|&v| (self.pts[v as usize] - p).length() <= self.eps * 2.0);
-        let near = at_end.or_else(|| self.near_point(p));
+        let near = at_end.or_else(|| self.point_grid.find_near(&self.pts, p));
         let id = match near {
             Some(q) => q,
             None => {
                 self.pts.push(p);
-                (self.pts.len() - 1) as u32
+                let new_id = (self.pts.len() - 1) as u32;
+                self.point_grid.insert(p, new_id);
+                new_id
             }
         };
-        if near.is_none() {
-            let c = self.cell(p);
-            self.point_grid.entry(c).or_default().push(id);
-        }
-        self.keys.insert(key, id);
-        Pt { key, id }
-    }
-
-    fn cell(&self, p: DVec3) -> (i64, i64, i64) {
-        let s = 1.0 / (self.eps * 4.0);
-        ((p.x * s).floor() as i64, (p.y * s).floor() as i64, (p.z * s).floor() as i64)
-    }
-
-    /// An existing intersection point within 2 eps of `p`.
-    fn near_point(&self, p: DVec3) -> Option<u32> {
-        let (cx, cy, cz) = self.cell(p);
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    if let Some(l) = self.point_grid.get(&(cx + dx, cy + dy, cz + dz)) {
-                        for &q in l {
-                            if (self.pts[q as usize] - p).length() <= self.eps * 2.0 {
-                                return Some(q);
-                            }
-                        }
-                    }
-                }
+        let entry = self.pt_edges.entry(id).or_default();
+        for &e in edges {
+            if !entry.contains(&e) {
+                entry.push(e);
             }
         }
-        None
+        self.keys.insert(key, id);
+        let eff_key = if id < self.n_input { PKey::V(id) } else { key };
+        Pt { key: eff_key, id }
     }
 
     fn edge_plane_point(&self, e: EdgeKey, t: u32) -> DVec3 {

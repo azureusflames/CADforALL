@@ -71,7 +71,7 @@ impl GearDims {
                 let dp = mt * z;
                 d.pitch_diameter = dp;
                 d.base_diameter = dp * at.cos();
-                d.tooth_thickness = mt * (PI / 2.0 + 2.0 * x * at.tan()) - s.backlash / 2.0;
+                d.tooth_thickness = mt * (PI / 2.0 + 2.0 * x * s.pressure_angle.tan()) - s.backlash / 2.0;
                 if s.kind == GearType::Internal {
                     d.outside_diameter = dp - 2.0 * m * (s.addendum + x);
                     d.root_diameter = dp + 2.0 * m * (s.dedendum - x);

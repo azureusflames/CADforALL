@@ -1,20 +1,16 @@
 //! `list_standard_parts`, `insert_standard_part`, `fit`.
 
+use super::parse_thread_mode;
 use super::refs::PlaneOut;
 use crate::engine::Ctx;
-use crate::protocol::args::Qty;
 use crate::protocol::command::{Fit, InsertStandardPart, ListStandardParts};
 use crate::protocol::{CmdError, CmdResult};
-use cad_model::feature::{FeatureKind, FitFeature, FitPreset, FitSide, OpKind, PartKind, StandardPartFeature, ThreadDisplay};
+use cad_model::feature::{FeatureKind, FitFeature, FitPreset, FitSide, OpKind, PartKind, StandardPartFeature, ThreadDisplay, ThreadMode};
 use cad_model::regen::features::fit::fit_removals;
 use cad_model::regen::Evaluator;
 use cad_model::{Expr, FaceRef};
 use cad_parts::{Category, PartSpec};
 use serde_json::{json, Value};
-
-fn ex(q: &Qty) -> Expr {
-    Expr::new(q.expr())
-}
 
 fn part_kind(s: &str) -> CmdResult<PartKind> {
     PartKind::from_keyword(s).ok_or_else(|| {
@@ -57,7 +53,7 @@ impl Ctx<'_> {
             .map(|l| json!({"label": l.label, "value": l.mm.map(|v| self.len(v)), "text": l.text}))
             .collect();
         let lengths: Vec<Value> = k.lengths(&size).iter().map(|o| json!({"value": self.len(o.mm), "label": o.label})).collect();
-        Ok(json!({"part": k.keyword(), "size": size, "lengths": lengths, "default_length": spec.length, "dimensions": info}))
+        Ok(json!({"part": k.keyword(), "size": size, "lengths": lengths, "default_length": self.len(spec.length), "dimensions": info}))
     }
 
     fn standard_part_feature(&self, a: &InsertStandardPart) -> CmdResult<StandardPartFeature> {
@@ -74,13 +70,11 @@ impl Ctx<'_> {
                 return Err(CmdError::invalid(format!("{} has no length", k.keyword())));
             }
             self.eval_length(l)?;
-            f.length = ex(l);
+            f.length = l.to_expr();
         }
-        f.thread = match a.thread.as_deref().map(|s| s.trim().to_ascii_lowercase()) {
-            None => ThreadDisplay::Cosmetic,
-            Some(s) if s == "cosmetic" => ThreadDisplay::Cosmetic,
-            Some(s) if s == "modeled" || s == "modelled" => ThreadDisplay::Modeled,
-            Some(s) => return Err(CmdError::bad(format!("unknown thread \"{s}\"")).with_hint("cosmetic or modeled")),
+        f.thread = match parse_thread_mode(a.thread.as_deref(), ThreadMode::Cosmetic, "thread")? {
+            ThreadMode::Cosmetic => ThreadDisplay::Cosmetic,
+            ThreadMode::Modeled => ThreadDisplay::Modeled,
         };
         f.detailed = a.detailed;
         Ok(f)
@@ -107,13 +101,13 @@ impl Ctx<'_> {
             };
         }
         if let Some([x, y]) = &a.position {
-            f.position = [ex(x), ex(y)];
+            f.position = [x.to_expr(), y.to_expr()];
         }
         if let Some(q) = &a.offset {
-            f.offset = ex(q);
+            f.offset = q.to_expr();
         }
         if let Some(q) = &a.rotation {
-            f.rotation = ex(q);
+            f.rotation = q.to_expr();
         }
         f.flip = a.flip;
         f.op = self.body_op(a.op.as_deref(), a.targets.as_ref(), OpKind::New)?;
@@ -155,7 +149,7 @@ impl Ctx<'_> {
                 if !f.preset.is_iso() && f.preset != FitPreset::Custom && a.preset.is_none() {
                     f.preset = FitPreset::Custom;
                 }
-                ex(q)
+                q.to_expr()
             }
             None => Expr::new(format!("{} mm", f.preset.default_gap().unwrap_or(0.0))),
         };

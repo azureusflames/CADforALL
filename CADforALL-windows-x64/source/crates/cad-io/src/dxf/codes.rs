@@ -29,18 +29,23 @@ impl Rec {
 
 /// Split DXF text into (code, value) pairs.
 pub fn pairs(text: &str) -> Result<Vec<(i32, String)>> {
-    let mut lines = text.lines();
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut lines = text.split('\n');
     let mut out = Vec::new();
     while let Some(c) = lines.next() {
-        let c = c.trim();
-        if c.is_empty() && out.is_empty() {
+        let c = c.trim_matches([' ', '\t', '\r']);
+        if c.is_empty() {
             continue;
         }
         let code: i32 = c.parse().map_err(|_| IoError::parse("DXF", format!("bad group code '{c}' near pair {}", out.len())))?;
         let Some(v) = lines.next() else { break };
         let v = v.trim_end_matches('\r');
         let v = if (0..=9).contains(&code) || code == 100 { v.trim_start_matches(' ') } else { v.trim() };
+        let is_eof = code == 0 && v.eq_ignore_ascii_case("EOF");
         out.push((code, v.to_string()));
+        if is_eof {
+            break;
+        }
     }
     Ok(out)
 }

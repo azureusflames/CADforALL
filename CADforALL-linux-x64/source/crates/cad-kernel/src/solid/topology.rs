@@ -7,6 +7,7 @@
 use super::fit::fit_curve;
 use super::{Edge, OrientedEdge, Solid};
 use cad_core::{DVec3, EdgeTag};
+use cad_mesh::Mesh;
 use std::collections::{HashMap, HashSet};
 
 const NONE: usize = usize::MAX;
@@ -14,16 +15,21 @@ const NONE: usize = usize::MAX;
 /// One directed boundary half-edge of a face: (from, to, neighbour face).
 type HalfEdge = (u32, u32, usize);
 
-/// Build boundary loops (vertex chains) for every face.
-fn face_loops(s: &Solid) -> Vec<Vec<Vec<HalfEdge>>> {
-    let m = &s.mesh;
+/// Map every directed triangle half-edge `(a, b)` to its owning face index.
+pub(crate) fn half_edge_owners(m: &Mesh) -> HashMap<(u32, u32), usize> {
     let mut owner: HashMap<(u32, u32), usize> = HashMap::with_capacity(m.triangles.len() * 3);
     for (i, t) in m.triangles.iter().enumerate() {
         for k in 0..3 {
             owner.insert((t[k], t[(k + 1) % 3]), m.face_ids[i] as usize);
         }
     }
-    // Per face: start vertex -> outgoing boundary half-edges.
+    owner
+}
+
+/// Build boundary loops (vertex chains) for every face.
+fn face_loops(s: &Solid) -> Vec<Vec<Vec<HalfEdge>>> {
+    let m = &s.mesh;
+    let owner = half_edge_owners(m);
     let mut out: Vec<HashMap<u32, Vec<HalfEdge>>> = vec![HashMap::new(); s.faces.len()];
     let mut count = vec![0usize; s.faces.len()];
     for (i, t) in m.triangles.iter().enumerate() {
@@ -63,11 +69,9 @@ fn face_loops(s: &Solid) -> Vec<Vec<Vec<HalfEdge>>> {
     loops
 }
 
-pub(crate) fn extract_topology(s: &mut Solid) {
-    let loops = face_loops(s);
-    // Corner vertices: where the neighbour changes along any loop.
-    let mut corners: HashSet<u32> = HashSet::new();
-    for fl in &loops {
+fn corner_vertices(loops: &[Vec<Vec<HalfEdge>>]) -> HashSet<u32> {
+    let mut corners = HashSet::new();
+    for fl in loops {
         for lp in fl {
             for i in 0..lp.len() {
                 let prev = lp[(i + lp.len() - 1) % lp.len()];
@@ -77,26 +81,35 @@ pub(crate) fn extract_topology(s: &mut Solid) {
             }
         }
     }
-    // Split loops into runs.
-    let mut runs: Vec<Vec<Vec<Vec<HalfEdge>>>> = Vec::new(); // face -> loop -> runs
-    for fl in &loops {
-        let mut face_runs = Vec::new();
-        for lp in fl {
-            let start = (0..lp.len()).find(|&i| corners.contains(&lp[i].0)).unwrap_or(0);
-            let mut lr: Vec<Vec<HalfEdge>> = Vec::new();
-            for k in 0..lp.len() {
-                let h = lp[(start + k) % lp.len()];
-                if k == 0 || corners.contains(&h.0) {
-                    lr.push(Vec::new());
-                }
-                lr.last_mut().unwrap().push(h);
-            }
-            face_runs.push(lr);
-        }
-        runs.push(face_runs);
-    }
-    // Create edges from the lower-index face side.
-    let pos = |v: u32| s.mesh.positions[v as usize];
+    corners
+}
+
+fn split_into_runs(loops: &[Vec<Vec<HalfEdge>>], corners: &HashSet<u32>) -> Vec<Vec<Vec<Vec<HalfEdge>>>> {
+    loops
+        .iter()
+        .map(|fl| {
+            fl.iter()
+                .map(|lp| {
+                    let start = (0..lp.len()).find(|&i| corners.contains(&lp[i].0)).unwrap_or(0);
+                    let mut lr: Vec<Vec<HalfEdge>> = Vec::new();
+                    for k in 0..lp.len() {
+                        let h = lp[(start + k) % lp.len()];
+                        if k == 0 || corners.contains(&h.0) {
+                            lr.push(Vec::new());
+                        }
+                        lr.last_mut().unwrap().push(h);
+                    }
+                    lr
+                })
+                .collect()
+        })
+        .collect()
+}
+
+pub(crate) fn extract_topology(s: &mut Solid) {
+    let loops = face_loops(s);
+    let corners = corner_vertices(&loops);
+    let runs = split_into_runs(&loops, &corners);
     let mut edge_of: HashMap<(u32, u32), usize> = HashMap::new();
     let mut raw: Vec<(Vec<u32>, [usize; 2], bool)> = Vec::new();
     for (f, fr) in runs.iter().enumerate() {
@@ -117,35 +130,35 @@ pub(crate) fn extract_topology(s: &mut Solid) {
             }
         }
     }
-    // Face loops as oriented edges.
     for (f, fr) in runs.iter().enumerate() {
-        let mut floops = Vec::new();
-        for lr in fr {
-            let mut l = Vec::new();
-            for run in lr {
-                let h = run[0];
-                if let Some(&e) = edge_of.get(&(h.0, h.1)).filter(|&&e| raw[e].1[0] == f) {
-                    l.push(OrientedEdge { edge: e, forward: true });
-                } else if let Some(&e) = edge_of.get(&(h.1, h.0)) {
-                    l.push(OrientedEdge { edge: e, forward: false });
-                }
-            }
-            floops.push(l);
-        }
-        s.faces[f].loops = floops;
+        s.faces[f].loops = fr
+            .iter()
+            .map(|lr| {
+                lr.iter()
+                    .filter_map(|run| {
+                        let h = run[0];
+                        if let Some(&e) = edge_of.get(&(h.0, h.1)).filter(|&&e| raw[e].1[0] == f) {
+                            Some(OrientedEdge { edge: e, forward: true })
+                        } else {
+                            edge_of.get(&(h.1, h.0)).map(|&e| OrientedEdge { edge: e, forward: false })
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
     }
-    // Vertices.
+    let positions = &s.mesh.positions;
     let mut vmap: HashMap<u32, usize> = HashMap::new();
     let mut vertices = Vec::new();
     let mut vid = |v: u32| -> usize {
         *vmap.entry(v).or_insert_with(|| {
-            vertices.push(pos(v));
+            vertices.push(positions[v as usize]);
             vertices.len() - 1
         })
     };
     let mut edges: Vec<Edge> = Vec::with_capacity(raw.len());
     for (verts, faces, closed) in &raw {
-        let points: Vec<DVec3> = verts.iter().map(|&v| pos(v)).collect();
+        let points: Vec<DVec3> = verts.iter().map(|&v| positions[v as usize]).collect();
         let vs = if *closed { [None, None] } else { [Some(vid(verts[0])), Some(vid(*verts.last().unwrap()))] };
         let curve = fit_curve(&points, *closed);
         let tag = EdgeTag::new(s.faces[faces[0]].tag, s.faces[faces[1]].tag, 0);

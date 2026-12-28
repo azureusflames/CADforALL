@@ -63,3 +63,25 @@ fn insert_and_fit_commands() {
     let schema = ok(&mut a, json!({"cmd": "describe_schema", "command": "fit"}));
     assert_eq!(schema["name"], "fit");
 }
+
+#[test]
+fn default_length_follows_doc_units_and_add_feature_accepts_hole() {
+    let mut a = Automation::default();
+    ok(&mut a, json!({"cmd": "set_units", "length": "in"}));
+    let m6 = ok(&mut a, json!({"cmd": "list_standard_parts", "part": "socket_head_cap_screw", "size": "M6"}));
+    assert!((f(&m6["default_length"]) - 14.0 / 25.4).abs() < 1e-5, "{m6}");
+
+    // `add_feature` normalizes lowercase `"hole"` via `KINDS`.
+    ok(&mut a, json!({"cmd": "set_units", "length": "mm"}));
+    ok(&mut a, json!({"cmd": "primitive", "shape": "box", "size": [30, 30, 10]}));
+    let added = ok(&mut a, json!({
+        "cmd": "add_feature",
+        "definition": {
+            "hole": {
+                "locations": [{"FacePoint": {"face": {"$face": "top"}, "x": "0 mm", "y": "0 mm"}}],
+                "size": "M6"
+            }
+        }
+    }));
+    assert_eq!(added["type"], "Hole");
+}

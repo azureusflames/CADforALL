@@ -5,7 +5,7 @@ use super::fields::*;
 use super::Built;
 use crate::icons::Icon;
 use crate::scene::pick_result::SelectKind;
-use crate::ui::widgets::dialog::{FeatureDialog, FieldKind, QuantityKind};
+use crate::ui::widgets::dialog::{FeatureDialog, QuantityKind};
 use cad_model::feature::{FitFeature, FitPreset, FitSide};
 use cad_model::regen::features::fit::nominal_diameter;
 use cad_model::{Expr, FeatureKind, Selection};
@@ -36,31 +36,17 @@ fn preset_of(d: &FeatureDialog) -> FitPreset {
     all[choice(d, "preset").min(all.len() - 1)]
 }
 
-fn text_of(d: &FeatureDialog, key: &str) -> String {
-    match d.field(key).map(|f| &f.kind) {
-        Some(FieldKind::Text(s)) | Some(FieldKind::Info { text: s, .. }) => s.clone(),
-        _ => String::new(),
-    }
-}
-
-fn set_text(d: &mut FeatureDialog, key: &str, v: &str) {
-    match d.field_mut(key).map(|f| &mut f.kind) {
-        Some(FieldKind::Text(s)) | Some(FieldKind::Info { text: s, .. }) => *s = v.to_string(),
-        _ => {}
-    }
-}
-
 /// Fill the gap from the calibration when the preset changes.
 pub fn refresh(d: &mut FeatureDialog) {
     let p = preset_of(d);
     let key = p.keyword();
-    if text_of(d, "preset_ctx") != key {
-        if !text_of(d, "preset_ctx").is_empty()
+    if text(d, "preset_ctx") != key {
+        if !text(d, "preset_ctx").is_empty()
             && let Some(g) = crate::parts_ui::calibration::get().gap(p)
         {
             set_expr(d, "gap", &Expr::new(format!("{g} mm")));
         }
-        set_text(d, "preset_ctx", &key);
+        set_text(d, "preset_ctx", key);
     }
     set_visible(d, "preset_ctx", false);
     set_visible(d, "gap", !p.is_iso());
@@ -103,14 +89,14 @@ pub fn build(prefill: Option<&FeatureKind>, pre: &[Selection], _ctx: &ConvCtx) -
             set_choice(&mut d, "preset", all.iter().position(|p| *p == f.preset).unwrap_or(0));
             set_expr(&mut d, "gap", &f.gap);
             set_choice(&mut d, "side", FitSide::ALL.iter().position(|s| *s == f.side).unwrap_or(0));
-            set_text(&mut d, "preset_ctx", &f.preset.keyword());
+            set_text(&mut d, "preset_ctx", f.preset.keyword());
         }
         _ => {
             let snug = all.iter().position(|p| *p == FitPreset::Snug).unwrap_or(0);
             set_choice(&mut d, "preset", snug);
             let g = crate::parts_ui::calibration::get().snug;
             set_expr(&mut d, "gap", &Expr::new(format!("{g} mm")));
-            set_text(&mut d, "preset_ctx", &FitPreset::Snug.keyword());
+            set_text(&mut d, "preset_ctx", FitPreset::Snug.keyword());
             refs.insert("hole".into(), pre_filter(pre, |s| matches!(s, Selection::Face(_))));
         }
     }

@@ -33,12 +33,6 @@ fn arrow(view: &SectionView, cam: &Camera, rect: Rect, bbox: &BBox3) -> Option<(
     Some((a, b, len, center, n))
 }
 
-fn seg_dist(p: Pos2, a: Pos2, b: Pos2) -> f32 {
-    let ab = b - a;
-    let t = ((p - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
-    (a + ab * t).distance(p)
-}
-
 /// Handle pointer input; returns true while the handle owns the pointer
 /// (navigation and selection are skipped then).
 pub fn interact(rt: &mut SectionRuntime, view: &mut SectionView, resp: &egui::Response, rect: Rect, cam: &Camera, bbox: &BBox3) -> bool {
@@ -61,7 +55,7 @@ pub fn interact(rt: &mut SectionRuntime, view: &mut SectionView, resp: &egui::Re
     }
     let Some((a, b, len, _, _)) = arrow(view, cam, rect, bbox) else { return false };
     let Some(p) = pos.filter(|p| rect.contains(*p)) else { return false };
-    if !pressed || seg_dist(p, a, b) > 9.0 {
+    if !pressed || crate::render::pick::ray::point_segment_2d(p, a, b).0 > 9.0 {
         return false;
     }
     let v = b - a;
@@ -82,7 +76,8 @@ pub fn is_dragging(rt: &SectionRuntime) -> bool {
 }
 
 /// Draw the plane outline and the arrow.
-pub fn paint(painter: &egui::Painter, rt: &SectionRuntime, view: &SectionView, cam: &Camera, rect: Rect, bbox: &BBox3, theme: &Theme, hover: Option<Pos2>) {
+pub fn paint(painter: &egui::Painter, rt: &SectionRuntime, view: &SectionView, cam_rect: (&Camera, Rect), bbox: &BBox3, theme: &Theme, hover: Option<Pos2>) {
+    let (cam, rect) = cam_rect;
     if !view.enabled {
         return;
     }
@@ -97,7 +92,7 @@ pub fn paint(painter: &egui::Painter, rt: &SectionRuntime, view: &SectionView, c
     if corners.len() == 5 {
         painter.add(egui::Shape::dashed_line(&corners, Stroke::new(1.0, accent.gamma_multiply(0.7)), 6.0, 4.0));
     }
-    let hot = rt.drag.is_some() || hover.is_some_and(|p| seg_dist(p, a, b) <= 9.0);
+    let hot = rt.drag.is_some() || hover.is_some_and(|p| crate::render::pick::ray::point_segment_2d(p, a, b).0 <= 9.0);
     let col = if hot { theme.viewport.preselection } else { accent };
     let w = if hot { 3.5 } else { 2.5 };
     painter.line_segment([a, b], Stroke::new(w, col));

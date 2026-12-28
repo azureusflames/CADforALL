@@ -3,7 +3,7 @@
 use crate::annotation::{Annotation, AnnotationKind, DimStyle};
 use crate::geometry::{feature_edges_from_mesh, EdgeKind, FeatureEdge, HatchRegion, MeshAdjacency, SourceBody, ViewGeometry};
 use crate::hlr::{self, HlrOptions, HlrScene};
-use crate::section::{clip_edges, cut_mesh};
+use crate::section::{clip_edges, clip_threads, cut_mesh};
 use crate::sheet::Sheet;
 use crate::title_block::TitleBlock;
 use crate::view::*;
@@ -157,7 +157,8 @@ impl Drawing {
                     edges.push(FeatureEdge { points: pts, kind: EdgeKind::Sharp });
                 }
                 let caps = if cut.loops.is_empty() { Vec::new() } else { vec![cut.loops.clone()] };
-                let cut_scene = HlrScene { mesh: cut.kept, edges, caps, threads: scene.hlr.threads.clone() };
+                let threads = clip_threads(&scene.hlr.threads, origin, n);
+                let cut_scene = HlrScene { mesh: cut.kept, edges, caps, threads };
                 let mut g = hlr::compute(&cut_scene, &frame, scene.anchor, &opts);
                 if !cut.loops.is_empty() {
                     let loops = cut.loops.iter().map(|l| l.iter().map(|p| frame.project(*p, scene.anchor)).collect()).collect();

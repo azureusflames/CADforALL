@@ -4,7 +4,6 @@ use crate::engine::Ctx;
 use crate::protocol::command::{Chamfer, Fillet};
 use crate::protocol::{CmdError, CmdResult};
 use cad_model::feature::{ChamferFeature, ChamferKind, FeatureKind, FilletFeature, RadiusPoint};
-use cad_model::Expr;
 use serde_json::Value;
 
 impl Ctx<'_> {
@@ -18,7 +17,7 @@ impl Ctx<'_> {
             if !(0.0..=1.0).contains(&p.at) || self.eval_length(&p.radius)? <= 0.0 {
                 return Err(CmdError::invalid("radius_points need 0 <= at <= 1 and positive radii"));
             }
-            radius_points.push(RadiusPoint { u: p.at, radius: Expr::new(p.radius.expr()) });
+            radius_points.push(RadiusPoint { u: p.at, radius: p.radius.to_expr() });
         }
         let setback = a.setback.unwrap_or(1.0);
         if setback.is_nan() || setback < 1.0 {
@@ -29,7 +28,7 @@ impl Ctx<'_> {
             radius_points,
             smooth: a.smooth,
             setback,
-            ..FilletFeature::new(edges, Expr::new(a.radius.expr()))
+            ..FilletFeature::new(edges, a.radius.to_expr())
         };
         let id = self.add_checked(FeatureKind::Fillet(def), a.name, a.keep_on_error)?;
         self.feature_result(id)
@@ -40,15 +39,15 @@ impl Ctx<'_> {
         if self.eval_length(&a.distance)? <= 0.0 {
             return Err(CmdError::invalid("chamfer distance must be positive"));
         }
-        let d = Expr::new(a.distance.expr());
+        let d = a.distance.to_expr();
         let kind = match (&a.distance2, &a.angle) {
             (Some(d2), None) => {
                 self.eval_length(d2)?;
-                ChamferKind::TwoDistances(d, Expr::new(d2.expr()))
+                ChamferKind::TwoDistances(d, d2.to_expr())
             }
             (None, Some(an)) => {
                 self.eval_angle(an)?;
-                ChamferKind::DistanceAngle(d, Expr::new(an.expr()))
+                ChamferKind::DistanceAngle(d, an.to_expr())
             }
             (None, None) => ChamferKind::Equal(d),
             (Some(_), Some(_)) => return Err(CmdError::bad("give either \"distance2\" or \"angle\", not both")),

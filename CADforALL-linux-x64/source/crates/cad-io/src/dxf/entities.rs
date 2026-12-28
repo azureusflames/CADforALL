@@ -36,13 +36,14 @@ fn arc(center: DVec2, radius: f64, a0: f64, a1: f64, mirror: bool) -> Curve2 {
     }
 }
 
-fn spline(r: &Rec) -> Option<Curve2> {
+fn spline(r: &Rec, mirror: bool) -> Option<Curve2> {
     let degree = r.i(71).unwrap_or(3).clamp(1, 25) as usize;
     let knots = r.all_f(40);
     let weights = r.all_f(41);
     let xs = r.all_f(10);
     let ys = r.all_f(20);
-    let control: Vec<DVec2> = xs.iter().zip(&ys).map(|(&x, &y)| DVec2::new(x, y)).collect();
+    let mx = |x: f64| if mirror { -x } else { x };
+    let control: Vec<DVec2> = xs.iter().zip(&ys).map(|(&x, &y)| DVec2::new(mx(x), y)).collect();
     if control.len() > degree && knots.len() == control.len() + degree + 1 && knots.windows(2).all(|w| w[1] >= w[0]) {
         let weights = if weights.len() == control.len() && weights.iter().any(|w| (w - 1.0).abs() > 1e-12) { weights } else { vec![] };
         if knots[degree] < knots[knots.len() - 1 - degree] {
@@ -52,7 +53,7 @@ fn spline(r: &Rec) -> Option<Curve2> {
     // Fallback: fit points (or control points) as a degree-1 spline.
     let fx = r.all_f(11);
     let fy = r.all_f(21);
-    let pts: Vec<DVec2> = if fx.len() >= 2 { fx.iter().zip(&fy).map(|(&x, &y)| DVec2::new(x, y)).collect() } else { control };
+    let pts: Vec<DVec2> = if fx.len() >= 2 { fx.iter().zip(&fy).map(|(&x, &y)| DVec2::new(mx(x), y)).collect() } else { control };
     if pts.len() < 2 {
         return None;
     }
@@ -154,15 +155,18 @@ pub fn geometry(r: &Rec) -> Vec<DxfGeometry> {
             curve(c)
         }
         "LWPOLYLINE" => lwpolyline(r, m).into_iter().map(DxfGeometry::Curve).collect(),
-        "SPLINE" => spline(r).map(DxfGeometry::Curve).into_iter().collect(),
+        "SPLINE" => spline(r, m).map(DxfGeometry::Curve).into_iter().collect(),
         "POINT" => vec![DxfGeometry::Point(pt(r, 10, 20, m))],
         "TEXT" | "MTEXT" => {
             let text = if r.kind == "MTEXT" { mtext(r) } else { r.str(1).unwrap_or("").to_string() };
-            let rotation = match (r.kind.as_str(), r.f(11), r.f(21)) {
-                ("MTEXT", Some(dx), Some(dy)) if r.f(50).is_none() => dy.atan2(dx),
-                _ => r.fd(50, 0.0).to_radians(),
+            let raw_rot = match (r.kind.as_str(), r.f(11), r.f(21)) {
+                ("MTEXT", Some(dx), Some(dy)) if r.f(50).is_none() => dy.atan2(if m { -dx } else { dx }),
+                _ => {
+                    let a = r.fd(50, 0.0).to_radians();
+                    if m { std::f64::consts::PI - a } else { a }
+                }
             };
-            vec![DxfGeometry::Text { pos: pt(r, 10, 20, m), height: r.fd(40, 2.5), rotation, text }]
+            vec![DxfGeometry::Text { pos: pt(r, 10, 20, m), height: r.fd(40, 2.5), rotation: raw_rot, text }]
         }
         _ => vec![],
     }

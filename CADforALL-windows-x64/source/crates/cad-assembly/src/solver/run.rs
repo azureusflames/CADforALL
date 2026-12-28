@@ -1,16 +1,67 @@
 //! Public solver entry points: solve, drag, animate, DOF analysis.
 
-use super::lm::{minimize, numeric_jacobian, rank, LmOptions};
+use super::lm::{minimize_with_ref, numeric_jacobian_ref, rank, LmOptions};
 use super::measure::primary_value;
 use super::problem::{Phase, Problem, Source};
 use super::{DofReport, Goal, SolveReport, SolverOptions};
 use crate::assembly::Assembly;
 use crate::ids::{InstanceId, MateId};
-use cad_core::{DMat4, DVec3};
+use crate::mate::MateKind;
+use cad_core::{any_perpendicular, DMat4, DVec3};
 
 /// Solve all mates, moving non-fixed instances as little as possible.
 pub fn solve(asm: &mut Assembly) -> SolveReport {
     solve_with(asm, &[], &SolverOptions::default())
+}
+
+/// Break exact 180° orientation saddle points (`a.z == -b.z` or `a.x == -b.x`,
+/// where chordal residuals `a - b` have zero gradient) by nudging the movable
+/// body slightly off dead-center.
+fn antipodal_nudge(p: &Problem, x: &[f64]) -> Option<Vec<f64>> {
+    let deltas = p.bodies.deltas(x);
+    let mut xn = x.to_vec();
+    let mut nudged = vec![false; p.param_count() / 6];
+    let mut any = false;
+    for t in &p.mates {
+        if matches!(t.kind, MateKind::Ball | MateKind::Tangent) {
+            continue;
+        }
+        let (fa, fb) = p.mate_frames(&deltas, t);
+        let axis = if fa.z.dot(fb.z) < -0.95 {
+            if matches!(t.kind, MateKind::Fastened | MateKind::Slider) {
+                let bis = fa.x + fb.x;
+                Some(if bis.length_squared() > 1e-6 { bis.normalize() } else { fb.y() })
+            } else {
+                Some(any_perpendicular(fb.z))
+            }
+        } else if matches!(t.kind, MateKind::Fastened | MateKind::Slider)
+            && fa.z.dot(fb.z) > 0.95
+            && fa.x.dot(fb.x) < -0.95
+        {
+            Some(fb.z)
+        } else {
+            None
+        };
+        let Some(ax) = axis else { continue };
+        let bi = p
+            .bodies
+            .body_of
+            .get(&t.b.instance)
+            .copied()
+            .flatten()
+            .or_else(|| p.bodies.body_of.get(&t.a.instance).copied().flatten());
+        if let Some(bi) = bi
+            && !nudged[bi]
+        {
+            let rot = ax.normalize_or(DVec3::X) * 0.5;
+            xn[6 * bi + 3] += rot.x;
+            xn[6 * bi + 4] += rot.y;
+            xn[6 * bi + 5] += rot.z;
+            nudged[bi] = true;
+            any = true;
+        }
+    }
+    any.then_some(xn)
 }
 
 /// Solve with extra goals. Soft goals are first approached with a weighted
@@ -21,12 +72,25 @@ pub fn solve_with(asm: &mut Assembly, goals: &[Goal], opts: &SolverOptions) -> S
     let mut x = vec![0.0; p.param_count()];
     let mut iterations = 0;
     if p.goals.iter().any(Goal::is_soft) {
-        let r = minimize(|x| p.residuals(x, Phase::Soft, None), x, &lm_opts);
+        let r = minimize_with_ref(|xe, xr| p.residuals_with_ref(xe, xr, Phase::Soft, None), x, &lm_opts);
         iterations += r.iterations;
         x = r.x;
     }
-    let r = minimize(|x| p.residuals(x, Phase::Hard, None), x, &lm_opts);
+    let mut r = minimize_with_ref(|xe, xr| p.residuals_with_ref(xe, xr, Phase::Hard, None), x.clone(), &lm_opts);
     iterations += r.iterations;
+    for _ in 0..3 {
+        if r.cost <= opts.tolerance * opts.tolerance {
+            break;
+        }
+        let Some(xn) = antipodal_nudge(&p, &r.x) else { break };
+        let r2 = minimize_with_ref(|xe, xr| p.residuals_with_ref(xe, xr, Phase::Hard, None), xn, &lm_opts);
+        iterations += r2.iterations;
+        if r2.cost < r.cost {
+            r = r2;
+        } else {
+            break;
+        }
+    }
     p.apply(&r.x, asm);
     report(&p, &r.x, iterations, opts)
 }
@@ -113,9 +177,9 @@ pub fn degrees_of_freedom(asm: &Assembly) -> DofReport {
     let p = Problem::build(asm, &[]);
     let n = p.param_count();
     let x = vec![0.0; n];
-    let f = |x: &[f64]| p.residuals(x, Phase::Structural, None);
-    let m = f(&x).len();
-    let j = numeric_jacobian(&f, &x, m);
+    let f = |xe: &[f64], xr: &[f64]| p.residuals_with_ref(xe, xr, Phase::Structural, None);
+    let m = f(&x, &x).len();
+    let j = numeric_jacobian_ref(&f, &x, m);
     let mut rep = DofReport { total: n - rank(&j).min(n), ..Default::default() };
     for (id, body) in &p.bodies.body_of {
         let dof = match body {

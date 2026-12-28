@@ -61,7 +61,7 @@ impl ModelBackend {
             show_regions: true,
         };
         let mut scene = scene_build::build(&inp, &mut self.cache);
-        self.sync.revision += 1;
+        self.sync.revision = crate::scene::next_scene_revision();
         scene.revision = self.sync.revision;
         self.scene = scene;
         self.push_sketch_overlay();

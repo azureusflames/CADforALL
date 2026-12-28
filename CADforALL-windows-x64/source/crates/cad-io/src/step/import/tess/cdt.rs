@@ -14,12 +14,9 @@ pub struct Corner {
 pub fn point_in_loops(p: DVec2, loops: &[Vec<UvPt>]) -> bool {
     let mut inside = false;
     for l in loops {
-        let n = l.len();
-        for i in 0..n {
-            let (a, b) = (l[i].uv, l[(i + 1) % n].uv);
-            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
-                inside = !inside;
-            }
+        let poly: Vec<DVec2> = l.iter().map(|q| q.uv).collect();
+        if cad_core::point_in_poly(p, &poly) {
+            inside = !inside;
         }
     }
     inside

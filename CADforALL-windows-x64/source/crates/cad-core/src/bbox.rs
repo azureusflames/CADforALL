@@ -30,10 +30,16 @@ impl BBox3 {
     }
     pub fn is_empty(&self) -> bool {
         self.min.x > self.max.x
+            || self.min.y > self.max.y
+            || self.min.z > self.max.z
+            || self.min.is_nan()
+            || self.max.is_nan()
     }
     pub fn extend(&mut self, p: DVec3) {
-        self.min = self.min.min(p);
-        self.max = self.max.max(p);
+        if p.is_finite() {
+            self.min = self.min.min(p);
+            self.max = self.max.max(p);
+        }
     }
     pub fn union(&self, o: &BBox3) -> BBox3 {
         BBox3 { min: self.min.min(o.min), max: self.max.max(o.max) }

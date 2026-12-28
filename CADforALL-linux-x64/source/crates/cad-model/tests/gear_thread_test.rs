@@ -24,7 +24,7 @@ fn default_gear_renders_and_is_driven_by_variables() {
     let mut s = Session::default();
     s.set_variable("z", "30").unwrap();
     let g = GearFeature { teeth: Expr::new("#z"), ..GearFeature::default() };
-    let id = add(&mut s, FeatureKind::Gear(g));
+    let id = add(&mut s, FeatureKind::Gear(Box::new(g)));
     let st = studio(&s);
     let bb = s.result(st).unwrap().bodies[0].solid.bbox();
     assert!((bb.max.x - 32.0).abs() < 0.02, "{bb:?}"); // OD = m(z+2) = 64
@@ -54,7 +54,7 @@ fn gear_placement_and_remove_op() {
         op: BodyOp::new(OpKind::Remove),
         ..GearFeature::default()
     };
-    add(&mut s, FeatureKind::Gear(g));
+    add(&mut s, FeatureKind::Gear(Box::new(g)));
     let v1 = volume(&s, st);
     // A 5 mm deep gear-shaped pocket (≈ π · 24² · 5).
     let pocket = v0 - v1;
@@ -66,7 +66,7 @@ fn every_gear_type_regenerates() {
     for t in GearType::ALL {
         let mut s = Session::default();
         let g = GearFeature { gear_type: t, ..GearFeature::default() };
-        add(&mut s, FeatureKind::Gear(g));
+        add(&mut s, FeatureKind::Gear(Box::new(g)));
         assert!(volume(&s, studio(&s)) > 0.0, "{t:?}");
     }
 }
@@ -147,20 +147,20 @@ fn gear_options_spline_relief_spiral() {
         tip_relief: Some(TipReliefDef { amount: "0.03 mm".into(), start_diameter: Expr::default(), parabolic: true }),
         ..GearFeature::default()
     };
-    add(&mut s, FeatureKind::Gear(g));
+    add(&mut s, FeatureKind::Gear(Box::new(g)));
     let custom = GearFeature {
         teeth: "40".into(),
         position: ["100 mm".into(), "0 mm".into()],
         spline: Some(SplineDef { size: String::new(), count: "8".into(), minor: "20 mm".into(), major: "25 mm".into(), width: "5 mm".into(), ..SplineDef::default() }),
         ..GearFeature::default()
     };
-    add(&mut s, FeatureKind::Gear(custom));
+    add(&mut s, FeatureKind::Gear(Box::new(custom)));
     let spiral = GearFeature { gear_type: GearType::Bevel, spiral_angle: "35 deg".into(), position: ["0 mm".into(), "100 mm".into()], ..GearFeature::default() };
-    add(&mut s, FeatureKind::Gear(spiral));
+    add(&mut s, FeatureKind::Gear(Box::new(spiral)));
     let st = studio(&s);
     assert_eq!(s.result(st).unwrap().bodies.len(), 3);
     let bad = GearFeature { spline: Some(SplineDef { size: "W1x1x1".into(), ..SplineDef::default() }), ..GearFeature::default() };
-    let id = s.add_feature(st, FeatureKind::Gear(bad), None).unwrap();
+    let id = s.add_feature(st, FeatureKind::Gear(Box::new(bad)), None).unwrap();
     assert!(s.result(st).unwrap().errors.contains_key(&id));
 }
 

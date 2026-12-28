@@ -80,19 +80,23 @@ pub fn read_with(text: &str, opts: &ImportOptions) -> Result<Vec<MeshBody>> {
         return Err(IoError::parse("STEP", "no solid or surface model found"));
     }
     let cols = style::colours(&f);
-    let mut cache: HashMap<u64, (cad_mesh::Mesh, Option<[f32; 4]>)> = HashMap::new();
+    type SolidKey = (u64, u64, u64);
+    type CachedBody = (cad_mesh::Mesh, Option<[f32; 4]>);
+    let mut cache: HashMap<SolidKey, CachedBody> = HashMap::new();
     let mut out = Vec::new();
     for inst in insts {
-        cache.entry(inst.solid).or_insert_with(|| {
-            let faces = topology::solid_faces(&b, inst.solid);
-            let size = extent(&b, &faces);
+        let key = (inst.solid, inst.units.len.to_bits(), inst.units.ang.to_bits());
+        cache.entry(key).or_insert_with(|| {
+            let sb = b.with_units(inst.units);
+            let faces = topology::solid_faces(&sb, inst.solid);
+            let size = extent(&sb, &faces);
             let chord = opts.chord_tol.unwrap_or(size * opts.relative_chord).max(1e-5);
             let tol = tess::Tol { chord, angle: opts.angle_tol.clamp(0.01, 1.0) };
-            let (mesh, _failed) = tess::tessellate(&b, &faces, tol);
+            let (mesh, _failed) = tess::tessellate(&sb, &faces, tol);
             let colour = style::body_colour(&f, &cols, inst.solid, &faces);
             (mesh, colour)
         });
-        let (mesh, color) = &cache[&inst.solid];
+        let (mesh, color) = &cache[&key];
         if mesh.triangles.is_empty() {
             continue;
         }

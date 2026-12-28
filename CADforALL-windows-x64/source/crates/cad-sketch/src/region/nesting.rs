@@ -3,41 +3,17 @@
 
 use super::faces::{oriented, Cycle};
 use super::graph::Graph;
-use cad_core::DVec2;
+use cad_core::UnionFind;
 
-fn find(p: &mut [usize], mut i: usize) -> usize {
-    while p[i] != i {
-        p[i] = p[p[i]];
-        i = p[i];
-    }
-    i
-}
-
-/// Even-odd point-in-polygon test.
-pub(crate) fn point_in_polygon(p: DVec2, poly: &[DVec2]) -> bool {
-    let mut inside = false;
-    let n = poly.len();
-    for i in 0..n {
-        let (a, b) = (poly[i], poly[(i + 1) % n]);
-        if (a.y > p.y) != (b.y > p.y) {
-            let x = a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x);
-            if p.x < x {
-                inside = !inside;
-            }
-        }
-    }
-    inside
-}
+pub(crate) use cad_core::point_in_poly as point_in_polygon;
 
 /// Returns (bounded face cycle, hole cycles) for every bounded face.
 pub(crate) fn assign_holes(g: &Graph, cycles: &[Cycle], min_area: f64) -> Vec<(usize, Vec<usize>)> {
-    let mut parent: Vec<usize> = (0..g.verts.len()).collect();
+    let mut uf = UnionFind::new(g.verts.len());
     for e in &g.edges {
-        let (a, b) = (find(&mut parent, e.v0), find(&mut parent, e.v1));
-        parent[a] = b;
+        uf.union(e.v0 as u32, e.v1 as u32);
     }
-    let comp = |c: &Cycle, parent: &mut Vec<usize>| find(parent, g.edges[c.hes[0].edge].v0);
-    let comps: Vec<usize> = cycles.iter().map(|c| comp(c, &mut parent)).collect();
+    let comps: Vec<u32> = cycles.iter().map(|c| uf.find(g.edges[c.hes[0].edge].v0 as u32)).collect();
     let faces: Vec<usize> = (0..cycles.len()).filter(|i| cycles[*i].area > min_area).collect();
     let mut out: Vec<(usize, Vec<usize>)> = faces.iter().map(|f| (*f, Vec::new())).collect();
     for (ci, c) in cycles.iter().enumerate() {

@@ -44,3 +44,27 @@ fn loft_rejects_bad_input() {
     let holed = cad_geom::Region2 { outer: rect_loop(0.0, 0.0, 4.0, 4.0, 1), holes: vec![circle_loop(2.0, 2.0, 1.0, 9)] };
     assert!(loft(1, &[(Plane::XY, holed.clone()), (Plane::XY.offset(1.0), holed)], false).is_err());
 }
+
+#[test]
+fn loft_downward_and_flipped_plane_stays_watertight() {
+    // Downward loft opposite +Plane::XY.normal (z = 3 -> z = 0).
+    let s_down = loft(
+        5,
+        &[(Plane::XY.offset(3.0), rect(-2.0, -2.0, 2.0, 2.0)), (Plane::XY, rect(-1.0, -1.0, 1.0, 1.0))],
+        false,
+    )
+    .unwrap();
+    assert_valid(&s_down);
+    let expect = 3.0 / 3.0 * (16.0 + 4.0 + 8.0);
+    assert!(rel_eq(s_down.volume(), expect, 1e-9), "{} vs {expect}", s_down.volume());
+
+    // Loft where the second section lies on a flipped plane (normal -Z).
+    let s_flip = loft(
+        6,
+        &[(Plane::XY, rect(-2.0, -2.0, 2.0, 2.0)), (Plane::XY.offset(3.0).flipped(), rect(-1.0, -1.0, 1.0, 1.0))],
+        false,
+    )
+    .unwrap();
+    assert_valid(&s_flip);
+    assert!(rel_eq(s_flip.volume(), expect, 1e-9), "{} vs {expect}", s_flip.volume());
+}

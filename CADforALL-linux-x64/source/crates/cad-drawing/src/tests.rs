@@ -153,6 +153,39 @@ fn drawing_serde_roundtrip() {
 }
 
 #[test]
+fn multiline_leader_dxf_and_negative_linear_dim_offset() {
+    let (mut d, bodies) = sample_drawing();
+    d.add_annotation(
+        None,
+        AnnotationKind::Leader {
+            points: vec![AnchorPoint::new(10.0, 10.0), AnchorPoint::new(25.0, 20.0)],
+            text: "2X M6x1.0\nTHRU ALL".into(),
+        },
+    );
+    d.add_annotation(
+        None,
+        AnnotationKind::Linear {
+            p1: AnchorPoint::new(10.0, 20.0),
+            p2: AnchorPoint::new(40.0, 35.0),
+            orientation: LinearOrientation::Horizontal,
+            offset: -6.0,
+            text_override: None,
+        },
+    );
+    let g = crate::render::render_drawing(&d, &std::collections::HashMap::new());
+    // Negative horizontal offset (-6) from points at y=20 and y=35 must place dim line at y = 20 - 6 = 14.
+    assert!(g.items.iter().any(|it| matches!(
+        it,
+        crate::render::Primitive::Polyline { points, style: crate::render::LineStyle::Dimension, .. }
+        if points.len() == 2 && (points[0].y - 14.0).abs() < 1e-9 && (points[1].y - 14.0).abs() < 1e-9
+    )));
+    let dxf = d.to_dxf(&bodies).unwrap();
+    let lines: Vec<&str> = dxf.lines().collect();
+    assert_eq!(lines.len() % 2, 0);
+    assert!(lines.chunks(2).all(|p| p[0].trim().parse::<i32>().is_ok()));
+}
+
+#[test]
 fn hlr_handles_100k_triangles() {
     let mesh = tube(50.0, 30.0, 40.0, 12_500);
     assert!(mesh.triangles.len() >= 100_000);

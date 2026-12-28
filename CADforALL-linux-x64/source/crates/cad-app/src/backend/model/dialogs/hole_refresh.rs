@@ -2,9 +2,9 @@
 //! (table) dimensions, and the face-point text list.
 
 use super::fields::*;
-use super::hole::{size_names, size_of, std_of, text, OVERRIDES};
-use crate::ui::widgets::dialog::{FeatureDialog, FieldKind};
-use cad_mech::hole::{fmt_len, resolve, HolePurpose, HoleSpec, HoleType, ScrewHead, FitClass};
+use super::hole::{size_names, size_of, std_of, OVERRIDES};
+use crate::ui::widgets::dialog::FeatureDialog;
+use cad_mech::hole::{fmt_len, resolve, FitClass, HolePurpose, HoleSpec, HoleType, ScrewHead};
 use cad_model::feature::HoleEnd;
 use cad_model::Expr;
 
@@ -33,15 +33,7 @@ pub fn push_point(d: &mut FeatureDialog, x: f64, y: f64) {
         t.push_str("; ");
     }
     t.push_str(&format!("{}, {}", fmt_mm(x), fmt_mm(y)));
-    if let Some(FieldKind::Text(s)) = d.field_mut("face_points").map(|f| &mut f.kind) {
-        *s = t;
-    }
-}
-
-fn set_info(d: &mut FeatureDialog, key: &str, v: String) {
-    if let Some(FieldKind::Info { text, .. }) = d.field_mut(key).map(|f| &mut f.kind) {
-        *text = v;
-    }
+    set_text(d, "face_points", t);
 }
 
 fn spec(d: &FeatureDialog, with_overrides: bool) -> HoleSpec {
@@ -69,10 +61,7 @@ pub fn refresh(d: &mut FeatureDialog) {
     // Size list follows the standard (keep the selection by name).
     let names = size_names(std_of(d));
     let cur = size_of(d);
-    let have: Vec<String> = match d.field("size").map(|f| &f.kind) {
-        Some(FieldKind::Choice { options, .. }) => options.clone(),
-        _ => Vec::new(),
-    };
+    let have = choice_options(d, "size");
     if have != names {
         let sel = names.iter().position(|n| *n == cur).or_else(|| names.iter().position(|n| n == "M6" || n == "1/4-20")).unwrap_or(0);
         d.set_options("size", names, sel);
@@ -149,9 +138,9 @@ pub fn refresh(d: &mut FeatureDialog) {
         }
         Err(e) => e.to_string(),
     };
-    set_info(d, "derived", info);
+    set_text(d, "derived", info);
     let n = parse_points(&text(d, "face_points")).map(|p| p.len()).unwrap_or(0);
-    set_info(d, "place_info", format!("{n} point(s) on the face. Click the face in the viewport to add holes; edit the list to move them."));
+    set_text(d, "place_info", format!("{n} point(s) on the face. Click the face in the viewport to add holes; edit the list to move them."));
     refresh_targets_always(d);
 }
 

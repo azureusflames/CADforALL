@@ -2,28 +2,24 @@
 //! (DIN 315). Bottom (bearing) face at z = 0, nut toward +Z.
 
 use super::shapes::{self, axial_hole, chamfered_hex, extrude_on, internal_thread, polygon, tags, tap_drill, Profile};
-use super::{unknown_size, ThreadMark};
+use super::{require_row, ThreadMark};
 use crate::catalog::{PartKind, PartSpec};
 use crate::error::PResult;
 use crate::tables::nuts_extra::{CapRow, SquareRow, WingRow, DIN1587, DIN315, DIN557, DIN562};
 use cad_core::{DVec3, Plane};
 use cad_kernel::{BoolOp, Solid};
 
-fn find<T: Copy>(t: &[T], size: &str, key: impl Fn(&T) -> &'static str) -> Option<T> {
-    t.iter().copied().find(|r| key(r).eq_ignore_ascii_case(size.trim()))
-}
-
 pub fn square_row(spec: &PartSpec) -> PResult<SquareRow> {
     let t: &[SquareRow] = if spec.kind == PartKind::SquareNut { &DIN557 } else { &DIN562 };
-    find(t, &spec.size, |r| r.size).map_or_else(|| unknown_size(spec), Ok)
+    require_row(t, spec, |r| r.size)
 }
 
 pub fn cap_row(spec: &PartSpec) -> PResult<CapRow> {
-    find(&DIN1587, &spec.size, |r| r.size).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&DIN1587, spec, |r| r.size)
 }
 
 pub fn wing_row(spec: &PartSpec) -> PResult<WingRow> {
-    find(&DIN315, &spec.size, |r| r.size).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&DIN315, spec, |r| r.size)
 }
 
 fn mark(size: &str, d: f64, pitch: f64, length: f64) -> ThreadMark {
@@ -66,9 +62,9 @@ pub fn build_cap(feature: u64, spec: &PartSpec, modeled: bool) -> PResult<(Solid
     let dome = shapes::retag(&shapes::revolve(feature, p)?, feature, tags::EXTRA);
     let mut body = cad_kernel::boolean(&hex, &dome, BoolOp::Union)?;
     body = axial_hole(feature, &body, tap_drill(r.d, r.pitch) / 2.0, -1.0, r.t, true)?;
-    let lt = r.t - r.pitch;
+    let lt = (r.t - 0.5 * r.pitch).max(0.5 * r.pitch);
     if modeled {
-        body = internal_thread(feature, &body, r.d, r.pitch, 0.0, lt)?;
+        body = shapes::internal_thread_ends(feature, &body, r.d, r.pitch, 0.0, lt, [true, false])?;
     }
     Ok((body, vec![mark(r.size, r.d, r.pitch, lt)]))
 }

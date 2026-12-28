@@ -87,12 +87,6 @@ fn sample_loop(l: &Loop2, p: &TessParams, counters: &mut HashMap<u64, u32>, want
     let mut lp = l.clone();
     if (lp.signed_area(p.chord_tol) > 0.0) != want_ccw {
         lp.reverse();
-        for s in &mut lp.segments {
-            // A reversed full circle must become an explicit clockwise arc.
-            if let Curve2::Circle { center, radius } = s.curve {
-                s.curve = Curve2::Arc { center, radius, start_angle: 0.0, end_angle: 0.0, ccw: false };
-            }
-        }
     }
     let mut points = Vec::new();
     let mut edge_segment = Vec::new();
@@ -114,10 +108,13 @@ fn sample_loop(l: &Loop2, p: &TessParams, counters: &mut HashMap<u64, u32>, want
     while i < points.len() && points.len() > 2 {
         let j = (i + 1) % points.len();
         if (points[i] - points[j]).length() < 1e-9 {
-            points.remove(j);
-            edge_segment.remove(if j == 0 { 0 } else { i });
             if j == 0 {
-                break;
+                // `points[i]` duplicates `points[0]`; drop the zero-length closing edge `i`.
+                points.remove(i);
+                edge_segment.remove(i);
+            } else {
+                points.remove(j);
+                edge_segment.remove(i);
             }
         } else {
             i += 1;

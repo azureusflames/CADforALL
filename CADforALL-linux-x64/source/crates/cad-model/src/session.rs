@@ -120,13 +120,17 @@ impl Session {
 
     /// Replace a feature's definition.
     pub fn update_feature(&mut self, studio: ItemId, id: FeatureId, kind: FeatureKind) -> bool {
+        if self.doc.studio(studio).and_then(|s| s.feature(id)).is_none() {
+            return false;
+        }
         let label = format!("Edit {}", kind.type_name());
-        self.edit(&label, |doc| match doc.studio_mut(studio).and_then(|s| s.feature_mut(id)) {
-            Some(f) => {
+        self.edit(&label, |doc| {
+            if let Some(f) = doc.studio_mut(studio).and_then(|s| s.feature_mut(id)) {
                 f.kind = kind;
                 true
+            } else {
+                false
             }
-            None => false,
         })
     }
 
@@ -140,6 +144,9 @@ impl Session {
     }
 
     pub fn rename_feature(&mut self, studio: ItemId, id: FeatureId, name: String) {
+        if self.doc.studio(studio).and_then(|s| s.feature(id)).is_none() {
+            return;
+        }
         self.edit("Rename feature", |doc| {
             if let Some(f) = doc.studio_mut(studio).and_then(|s| s.feature_mut(id)) {
                 f.name = name;
@@ -148,6 +155,9 @@ impl Session {
     }
 
     pub fn set_suppressed(&mut self, studio: ItemId, id: FeatureId, suppressed: bool) {
+        if self.doc.studio(studio).and_then(|s| s.feature(id)).is_none() {
+            return;
+        }
         self.edit(if suppressed { "Suppress feature" } else { "Unsuppress feature" }, |doc| {
             if let Some(f) = doc.studio_mut(studio).and_then(|s| s.feature_mut(id)) {
                 f.suppressed = suppressed;
@@ -157,6 +167,9 @@ impl Session {
 
     /// Delete a feature (and, if `with_dependents`, everything that depends on it).
     pub fn delete_feature(&mut self, studio: ItemId, id: FeatureId, with_dependents: bool) {
+        if self.doc.studio(studio).and_then(|s| s.feature(id)).is_none() {
+            return;
+        }
         self.edit("Delete feature", |doc| {
             let Some(st) = doc.studio_mut(studio) else { return };
             let mut kill = vec![id];
@@ -174,6 +187,9 @@ impl Session {
 
     /// Move the rollback bar (`None` = end).
     pub fn set_rollback(&mut self, studio: ItemId, index: Option<usize>) {
+        if self.doc.studio(studio).is_none() {
+            return;
+        }
         self.edit("Move rollback bar", |doc| {
             if let Some(st) = doc.studio_mut(studio) {
                 st.rollback = index.filter(|i| *i < st.features.len());
@@ -182,7 +198,12 @@ impl Session {
     }
 
     pub fn move_feature(&mut self, studio: ItemId, id: FeatureId, new_index: usize) -> Result<(), String> {
-        self.edit("Reorder feature", |doc| doc.studio_mut(studio).ok_or("no studio".to_string())?.move_feature(id, new_index))
+        let mut probe = self.doc.studio(studio).ok_or_else(|| "no studio".to_string())?.clone();
+        probe.move_feature(id, new_index)?;
+        self.edit("Reorder feature", |doc| {
+            *doc.studio_mut(studio).expect("checked") = probe;
+            Ok(())
+        })
     }
 
     /// Change the document's model resolution (one undo step; every part
@@ -195,19 +216,10 @@ impl Session {
 
     /// Set or create a variable.
     pub fn set_variable(&mut self, name: &str, expr: &str) -> Result<(), String> {
-        let mut err = None;
-        self.edit("Set variable", |doc| {
-            if let Err(e) = crate::regen::Evaluator::set_variable(&mut doc.variables, name, expr) {
-                err = Some(e);
-            }
-        });
-        match err {
-            Some(e) => {
-                self.undo();
-                self.history.redo_clear();
-                Err(e)
-            }
-            None => Ok(()),
-        }
+        let units = cad_expr::DocUnits::new(self.doc.units.length, self.doc.units.angle);
+        let mut next = self.doc.variables.clone();
+        crate::regen::Evaluator::set_variable_with_units(&mut next, name, expr, units)?;
+        self.edit("Set variable", |doc| doc.variables = next);
+        Ok(())
     }
 }

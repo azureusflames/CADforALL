@@ -11,6 +11,9 @@ pub(crate) struct View<'a> {
     pub sk: &'a Sketch,
     pub index: &'a HashMap<ParamKey, usize>,
     pub x: &'a [f64],
+    /// Reference parameter vector (nominal iterate during finite-difference
+    /// Jacobian evaluation; equal to `x` during residual evaluation).
+    pub x_ref: &'a [f64],
     /// 1 / characteristic length: converts mm values to normalised units.
     pub inv_scale: f64,
 }
@@ -19,7 +22,10 @@ fn wrong(id: u64, expected: &'static str) -> SketchError {
     SketchError::WrongType { id, expected }
 }
 
-impl View<'_> {
+impl<'a> View<'a> {
+    pub fn ref_view(&self) -> View<'a> {
+        View { x: self.x_ref, ..*self }
+    }
     pub fn val(&self, entity: u64, slot: u8) -> SketchResult<f64> {
         self.index.get(&ParamKey { entity, slot }).map(|i| self.x[*i]).ok_or(SketchError::UnknownEntity(entity))
     }

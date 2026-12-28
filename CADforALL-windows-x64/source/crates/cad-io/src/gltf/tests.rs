@@ -45,4 +45,23 @@ fn malformed_never_panics() {
     for cut in (0..text.len()).step_by(101) {
         let _ = read_gltf(&text[..cut], &|_| None);
     }
+
+    // Wraparound byteOffset and huge bufferView-less count must error cleanly without panic/OOM.
+    let wrap = r#"{
+        "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAA","byteLength":12}],
+        "bufferViews":[{"buffer":0,"byteOffset":18446744073709551612,"byteLength":12}],
+        "accessors":[{"bufferView":0,"byteOffset":4,"componentType":5126,"count":1,"type":"VEC3"}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "nodes":[{"mesh":0}],
+        "scenes":[{"nodes":[0]}]
+    }"#;
+    assert!(read_gltf(wrap, &|_| None).is_err());
+
+    let huge_zeros = r#"{
+        "accessors":[{"componentType":5126,"count":900000000,"type":"VEC3"}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "nodes":[{"mesh":0}],
+        "scenes":[{"nodes":[0]}]
+    }"#;
+    assert!(read_gltf(huge_zeros, &|_| None).is_err());
 }

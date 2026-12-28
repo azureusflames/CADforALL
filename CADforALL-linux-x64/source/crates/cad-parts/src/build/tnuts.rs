@@ -11,7 +11,7 @@
 //!   the roll-in spring/ball is not modelled.
 
 use super::shapes::{axial_hole, extrude_on, internal_thread, polygon, tags, tap_drill};
-use super::{unknown_size, ThreadMark};
+use super::{require_row, ThreadMark};
 use crate::catalog::{PartKind, PartSpec};
 use crate::error::PResult;
 use crate::tables::nuts_extra::{TNutRow, TNUTS};
@@ -19,7 +19,7 @@ use cad_core::{DVec3, Plane};
 use cad_kernel::{BoolOp, Solid};
 
 pub fn row(spec: &PartSpec) -> PResult<TNutRow> {
-    TNUTS.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&TNUTS, spec, |r| r.size)
 }
 
 /// Total height below z = 0.

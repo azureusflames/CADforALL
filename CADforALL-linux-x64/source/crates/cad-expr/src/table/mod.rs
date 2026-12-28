@@ -10,13 +10,35 @@ use crate::error::{ErrorKind, ExprError, Span, TableError};
 use crate::eval::{eval_expr, eval_expr_quantity};
 use crate::parser::parse;
 use crate::units::is_unit_name;
-use graph::{Deps, find_cycle_from, topo_order};
+use graph::{Deps, cycle_containing, find_cycle_from, topo_order};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::OnceLock;
 
 /// Names of variables referenced by `expr` (without `#`), in first-use order.
 pub fn referenced_variables(expr: &str) -> Result<Vec<String>, ExprError> {
     Ok(parse(expr)?.variables())
+}
+
+#[derive(Clone, Debug, Default)]
+struct RefCache(OnceLock<Vec<String>>);
+
+impl PartialEq for RefCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl RefCache {
+    fn with(refs: Vec<String>) -> Self {
+        let cell = OnceLock::new();
+        let _ = cell.set(refs);
+        Self(cell)
+    }
+
+    fn get<'a>(&'a self, expr: &str) -> &'a [String] {
+        self.0.get_or_init(|| referenced_variables(expr).unwrap_or_default())
+    }
 }
 
 /// One named variable.
@@ -34,30 +56,20 @@ pub struct Variable {
     value: Option<Quantity>,
     #[serde(skip)]
     error: Option<ExprError>,
+    #[serde(skip)]
+    refs: RefCache,
 }
 
 impl Variable {
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-    pub fn expression(&self) -> &str {
-        &self.expression
-    }
-    pub fn description(&self) -> Option<&str> {
-        self.description.as_deref()
-    }
+    pub fn name(&self) -> &str { &self.name }
+    pub fn expression(&self) -> &str { &self.expression }
+    pub fn description(&self) -> Option<&str> { self.description.as_deref() }
     /// Declared dimension, if any.
-    pub fn declared_dim(&self) -> Option<Dim> {
-        self.dim
-    }
+    pub fn declared_dim(&self) -> Option<Dim> { self.dim }
     /// Cached value from the last evaluation.
-    pub fn value(&self) -> Option<Quantity> {
-        self.value
-    }
+    pub fn value(&self) -> Option<Quantity> { self.value }
     /// Error from the last evaluation.
-    pub fn error(&self) -> Option<&ExprError> {
-        self.error.as_ref()
-    }
+    pub fn error(&self) -> Option<&ExprError> { self.error.as_ref() }
 }
 
 /// Ordered collection of variables.
@@ -67,7 +79,8 @@ pub struct VariableTable {
 }
 
 fn normalize(name: &str) -> &str {
-    name.strip_prefix('#').unwrap_or(name).trim()
+    let s = name.trim();
+    s.strip_prefix('#').unwrap_or(s).trim()
 }
 
 fn validate_name(name: &str) -> Result<(), TableError> {
@@ -91,21 +104,11 @@ fn validate_name(name: &str) -> Result<(), TableError> {
 }
 
 impl VariableTable {
-    pub fn new() -> Self {
-        Self::default()
-    }
-    pub fn len(&self) -> usize {
-        self.vars.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.vars.is_empty()
-    }
-    pub fn iter(&self) -> impl Iterator<Item = &Variable> {
-        self.vars.iter()
-    }
-    pub fn names(&self) -> Vec<String> {
-        self.vars.iter().map(|v| v.name.clone()).collect()
-    }
+    pub fn new() -> Self { Self::default() }
+    pub fn len(&self) -> usize { self.vars.len() }
+    pub fn is_empty(&self) -> bool { self.vars.is_empty() }
+    pub fn iter(&self) -> impl Iterator<Item = &Variable> { self.vars.iter() }
+    pub fn names(&self) -> Vec<String> { self.vars.iter().map(|v| v.name.clone()).collect() }
     fn index(&self, name: &str) -> Option<usize> {
         let n = normalize(name);
         self.vars.iter().position(|v| v.name == n)
@@ -114,16 +117,10 @@ impl VariableTable {
         self.index(name).ok_or_else(|| TableError::NotFound(normalize(name).into()))
     }
     /// Look up a variable (a leading `#` is ignored).
-    pub fn get(&self, name: &str) -> Option<&Variable> {
-        self.index(name).map(|i| &self.vars[i])
-    }
-    pub fn contains(&self, name: &str) -> bool {
-        self.index(name).is_some()
-    }
+    pub fn get(&self, name: &str) -> Option<&Variable> { self.index(name).map(|i| &self.vars[i]) }
+    pub fn contains(&self, name: &str) -> bool { self.index(name).is_some() }
     /// Cached value of a variable.
-    pub fn value(&self, name: &str) -> Option<Quantity> {
-        self.get(name).and_then(|v| v.value)
-    }
+    pub fn value(&self, name: &str) -> Option<Quantity> { self.get(name).and_then(|v| v.value) }
 
     /// Add a variable whose dimension is inferred from its expression.
     pub fn add(&mut self, name: &str, expression: &str, description: Option<&str>) -> Result<(), TableError> {
@@ -142,7 +139,7 @@ impl VariableTable {
             return Err(TableError::Duplicate(name.into()));
         }
         let refs = referenced_variables(expression)?;
-        self.check_cycle(name, refs)?;
+        self.check_cycle(name, refs.clone())?;
         self.vars.push(Variable {
             name: name.into(),
             expression: expression.into(),
@@ -150,6 +147,7 @@ impl VariableTable {
             dim,
             value: None,
             error: None,
+            refs: RefCache::with(refs),
         });
         Ok(())
     }
@@ -158,8 +156,9 @@ impl VariableTable {
     pub fn set_expression(&mut self, name: &str, expression: &str) -> Result<(), TableError> {
         let i = self.index_or_err(name)?;
         let refs = referenced_variables(expression)?;
-        self.check_cycle(&self.vars[i].name.clone(), refs)?;
+        self.check_cycle(&self.vars[i].name.clone(), refs.clone())?;
         self.vars[i].expression = expression.into();
+        self.vars[i].refs = RefCache::with(refs);
         Ok(())
     }
 
@@ -227,41 +226,57 @@ impl VariableTable {
         if self.contains(&new) {
             return Err(TableError::Duplicate(new));
         }
+        let mut next = self.clone();
         let mut changed = Vec::new();
-        for v in &mut self.vars {
+        for v in &mut next.vars {
             if let Some(e) = rename::rename_in(&v.expression, &old, &new) {
                 v.expression = e;
+                v.refs = RefCache::default();
                 changed.push(v.name.clone());
             }
         }
-        self.vars[i].name = new.clone();
+        next.vars[i].name = new.clone();
+        if let Some(c) = cycle_containing(&next.deps(), &new) {
+            return Err(TableError::Cycle(c));
+        }
         for c in &mut changed {
             if *c == old {
                 c.clone_from(&new);
             }
         }
+        *self = next;
         Ok(changed)
     }
 
     /// Dependency map over table members (unknown references are ignored).
     fn deps(&self) -> Deps {
+        self.deps_with(None)
+    }
+
+    fn deps_with(&self, pending: Option<&str>) -> Deps {
         self.vars
             .iter()
             .map(|v| {
-                let refs = referenced_variables(&v.expression).unwrap_or_default();
-                (v.name.clone(), refs.into_iter().filter(|r| self.contains(r)).collect())
+                let known = v
+                    .refs
+                    .get(&v.expression)
+                    .iter()
+                    .filter(|r| self.contains(r) || pending == Some(r.as_str()))
+                    .cloned()
+                    .collect();
+                (v.name.clone(), known)
             })
             .collect()
     }
 
     fn check_cycle(&self, name: &str, refs: Vec<String>) -> Result<(), TableError> {
-        let mut deps = self.deps();
+        let mut deps = self.deps_with(Some(name));
         let known = refs.into_iter().filter(|r| r == name || self.contains(r)).collect();
         deps.insert(name.into(), known);
-        match find_cycle_from(&deps, name) {
-            Some(c) if c.first().map(String::as_str) == Some(name) => Err(TableError::Cycle(c)),
-            _ => Ok(()),
+        if let Some(c) = cycle_containing(&deps, name) {
+            return Err(TableError::Cycle(c));
         }
+        Ok(())
     }
 
     /// Names in a valid evaluation order, or the first cycle found.
@@ -270,7 +285,10 @@ impl VariableTable {
         let (sorted, blocked) = topo_order(&self.names(), &deps);
         match blocked.first() {
             None => Ok(sorted),
-            Some(b) => Err(TableError::Cycle(find_cycle_from(&deps, b).unwrap_or_default())),
+            Some(b) => {
+                let cyc = blocked.iter().find_map(|n| cycle_containing(&deps, n)).or_else(|| find_cycle_from(&deps, b)).unwrap_or_default();
+                Err(TableError::Cycle(cyc))
+            }
         }
     }
 
@@ -284,8 +302,7 @@ impl VariableTable {
             results.insert(name.clone(), r);
         }
         for name in &blocked {
-            let cyc = find_cycle_from(&deps, name).unwrap_or_default();
-            let kind = if cyc.first() == Some(name) {
+            let kind = if let Some(cyc) = cycle_containing(&deps, name) {
                 ErrorKind::Cycle(cyc)
             } else {
                 ErrorKind::DependencyError(deps[name].iter().find(|d| blocked.contains(d)).cloned().unwrap_or_default())
@@ -324,14 +341,19 @@ impl VariableTable {
     /// dimension errors, ...) with default units. Errors caused only by another
     /// broken variable are tolerated. On error the table is unchanged.
     pub fn set(&mut self, name: &str, expr: &str) -> Result<(), TableError> {
+        self.set_with_units(name, expr, DocUnits::default())
+    }
+
+    /// Like [`VariableTable::set`], evaluating against explicit document `units`.
+    pub fn set_with_units(&mut self, name: &str, expr: &str, units: DocUnits) -> Result<(), TableError> {
         let mut next = self.clone();
-        if next.contains(name) {
-            next.set_expression(name, expr)?;
-        } else {
-            next.add(name, expr, None)?;
-        }
         let key = normalize(name);
-        if let Some(Err(e)) = next.compute(DocUnits::default()).remove(key)
+        if next.contains(key) {
+            next.set_expression(key, expr)?;
+        } else {
+            next.add(key, expr, None)?;
+        }
+        if let Some(Err(e)) = next.compute(units).remove(key)
             && !matches!(e.kind, ErrorKind::DependencyError(_))
         {
             return Err(TableError::Expr(e));

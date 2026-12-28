@@ -2,8 +2,8 @@
 //! toward +Z) with one radial tap-drill hole along +X at mid-width. The set
 //! screw itself is a separate ISO 4026 part (see the info lines).
 
+use super::require_row;
 use super::shapes::{self, circle, extrude_on, tags, tap_drill, Profile};
-use super::unknown_size;
 use crate::catalog::PartSpec;
 use crate::error::PResult;
 use crate::tables::hardware::{CollarRow, DIN705};
@@ -11,7 +11,7 @@ use cad_core::Plane;
 use cad_kernel::{BoolOp, Solid};
 
 pub fn row(spec: &PartSpec) -> PResult<CollarRow> {
-    DIN705.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&DIN705, spec, |r| r.size)
 }
 
 pub fn build(feature: u64, spec: &PartSpec) -> PResult<Solid> {

@@ -1,42 +1,19 @@
-//! Merge coincident vertices (spatial hash with neighbour lookup).
+//! Merge coincident vertices (spatial hash via `cad_core::PointGrid3`).
 
-use cad_core::DVec3;
-use std::collections::HashMap;
+use cad_core::{DVec3, PointGrid3};
 
 pub(crate) struct Welder {
-    tol: f64,
-    cells: HashMap<(i64, i64, i64), Vec<u32>>,
+    grid: PointGrid3,
     pub positions: Vec<DVec3>,
 }
 
 impl Welder {
     pub fn new(tol: f64) -> Self {
-        Welder { tol: tol.max(1e-12), cells: HashMap::new(), positions: Vec::new() }
-    }
-    fn cell(&self, p: DVec3) -> (i64, i64, i64) {
-        let s = 1.0 / (self.tol * 4.0);
-        ((p.x * s).floor() as i64, (p.y * s).floor() as i64, (p.z * s).floor() as i64)
+        Welder { grid: PointGrid3::new(tol.max(1e-12)), positions: Vec::new() }
     }
     /// Index of an existing vertex within `tol` of `p`, or a new one.
     pub fn add(&mut self, p: DVec3) -> u32 {
-        let (cx, cy, cz) = self.cell(p);
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    if let Some(list) = self.cells.get(&(cx + dx, cy + dy, cz + dz)) {
-                        for &i in list {
-                            if (self.positions[i as usize] - p).length() <= self.tol {
-                                return i;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let i = self.positions.len() as u32;
-        self.positions.push(p);
-        self.cells.entry((cx, cy, cz)).or_default().push(i);
-        i
+        self.grid.find_or_insert(&mut self.positions, p)
     }
 }
 

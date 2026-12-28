@@ -180,6 +180,9 @@ pub(crate) fn apply(f: Function, mut a: Vec<Value>, units: DocUnits, span: Span)
         Clamp => {
             let dim = unify(&mut a, units, "compare", span)?;
             let (x, lo, hi) = (a[0].value, a[1].value, a[2].value);
+            if !x.is_finite() || !lo.is_finite() || !hi.is_finite() {
+                return Err(ExprError::new(ErrorKind::NotFinite, span));
+            }
             if lo > hi {
                 return Err(domain("clamp() lower bound is greater than upper bound".into(), span));
             }
@@ -206,5 +209,26 @@ mod tests {
         let e = Function::Min.check_arity(0, Span::default()).unwrap_err();
         assert_eq!(e.message(), "min() takes at least 1 argument(s) but 0 were given");
         assert!(Function::Max.check_arity(5, Span::default()).is_ok());
+    }
+
+    #[test]
+    fn nan_and_forward_cycles_rejected() {
+        use crate::context::EvalContext;
+        use crate::eval::evaluate_quantity;
+        use crate::table::VariableTable;
+
+        let ctx = EvalContext::default();
+        assert!(evaluate_quantity("clamp(5, (-1)^0.5, 10)", &ctx).is_err());
+        assert!(evaluate_quantity("if((-1)^0.5, 1, 2)", &ctx).is_err());
+        assert!(evaluate_quantity("min(5, (-1)^0.5)", &ctx).is_err());
+        assert!(evaluate_quantity("1e309 == 1e309", &ctx).is_err());
+        assert_eq!(Dim::LENGTH.pow(f64::NAN), None);
+
+        // Forward-reference cycle bypass in VariableTable::add and rename.
+        let mut t = VariableTable::new();
+        t.add("a", "#b + 1", None).unwrap();
+        assert!(t.add("b", "#a + 1", None).is_err());
+        t.add("c", "#a + 1", None).unwrap();
+        assert!(t.rename("c", "b").is_err());
     }
 }

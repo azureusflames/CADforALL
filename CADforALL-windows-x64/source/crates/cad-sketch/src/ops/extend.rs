@@ -4,7 +4,7 @@ use super::trim::{attach, tolerance, Cut};
 use crate::error::{SketchError, SketchResult};
 use crate::geom::circle::angle_of;
 use crate::geom::intersect_curves;
-use crate::model::{Geometry, Sketch};
+use crate::model::{ConstraintKind, Geometry, Sketch};
 use cad_core::DVec2;
 use cad_geom::Curve2;
 
@@ -59,6 +59,7 @@ pub fn extend(sk: &mut Sketch, entity: u64, pick: DVec2) -> SketchResult<u64> {
         sk.set_point_pos(end, cut.point);
         end
     };
+    sk.constraints.retain(|_, c| !matches!(c.kind, ConstraintKind::Fix { entity: id, .. } if id == entity || id == q));
     attach(sk, q, &cut);
     Ok(q)
 }

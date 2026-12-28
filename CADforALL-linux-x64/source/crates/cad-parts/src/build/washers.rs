@@ -4,6 +4,7 @@ use super::shapes::{self, Profile};
 use super::unknown_size;
 use crate::catalog::{PartKind, PartSpec};
 use crate::error::PResult;
+use crate::tables::find_row;
 use crate::tables::imperial::{IN, SAE_WASHERS};
 use crate::tables::nuts_washers::{find_washer, WasherRow, DIN127B, ISO7089};
 use cad_core::{DVec2, DVec3, Plane};
@@ -14,9 +15,7 @@ pub fn row(spec: &PartSpec) -> PResult<WasherRow> {
     let r = match spec.kind {
         PartKind::FlatWasher => find_washer(&ISO7089, &spec.size),
         PartKind::SpringWasher => find_washer(&DIN127B, &spec.size),
-        _ => SAE_WASHERS
-            .iter()
-            .find(|r| r.size.eq_ignore_ascii_case(spec.size.trim()))
+        _ => find_row(&SAE_WASHERS, &spec.size, |r| r.size)
             .map(|u| WasherRow { size: u.size, d1: u.id * IN, d2: u.od * IN, h: u.t * IN }),
     };
     r.map_or_else(|| unknown_size(spec), Ok)

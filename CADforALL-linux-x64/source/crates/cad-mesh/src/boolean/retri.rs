@@ -87,6 +87,101 @@ fn add_constraint(cdt: &mut Cdt, a: FixedVertexHandle, b: FixedVertexHandle) {
     }
 }
 
+#[derive(Default)]
+struct TriCdt {
+    cdt: Cdt,
+    pid_of: Vec<u32>,
+    side_mask: Vec<u8>,
+    handle_of: HashMap<u32, FixedVertexHandle>,
+}
+
+impl TriCdt {
+    fn insert(&mut self, pid: u32, p: DVec2, bit: u8, uf: &mut UnionFind) -> Result<FixedVertexHandle, MeshError> {
+        if let Some(&h) = self.handle_of.get(&pid) {
+            self.side_mask[h.index()] |= bit;
+            return Ok(h);
+        }
+        let h = self.cdt.insert(Point2::new(p.x, p.y)).map_err(|e| MeshError::BooleanFailed(format!("triangulation: {e:?}")))?;
+        if h.index() < self.pid_of.len() {
+            uf.union(self.pid_of[h.index()], pid);
+            self.side_mask[h.index()] |= bit;
+        } else {
+            self.pid_of.push(pid);
+            self.side_mask.push(bit);
+        }
+        self.handle_of.insert(pid, h);
+        Ok(h)
+    }
+
+    fn build_boundary_chains(&mut self, ctx: &Ctx, v: [u32; 3], c2: &[DVec2; 3], uf: &mut UnionFind) -> Result<(HashSet<u32>, Vec<Vec<FixedVertexHandle>>), MeshError> {
+        let mut on_boundary = HashSet::new();
+        let mut chains = Vec::with_capacity(3);
+        for k in 0..3 {
+            let bit = 1u8 << k;
+            let (a, b) = (v[k], v[(k + 1) % 3]);
+            let mut pts = sorted_edge_points(ctx, edge_key(a, b));
+            if pts[0] != a {
+                pts.reverse();
+            }
+            let (pa, d) = (ctx.pts[a as usize], ctx.pts[b as usize] - ctx.pts[a as usize]);
+            let l2 = d.length_squared().max(f64::MIN_POSITIVE);
+            let mut chain = Vec::with_capacity(pts.len());
+            for (i, &p) in pts.iter().enumerate() {
+                on_boundary.insert(p);
+                let p2 = if i == 0 {
+                    c2[k]
+                } else if i == pts.len() - 1 {
+                    c2[(k + 1) % 3]
+                } else {
+                    let s = ((ctx.pts[p as usize] - pa).dot(d) / l2).clamp(0.0, 1.0);
+                    c2[k].lerp(c2[(k + 1) % 3], s)
+                };
+                chain.push(self.insert(p, p2, bit, uf)?);
+            }
+            chains.push(chain);
+        }
+        Ok((on_boundary, chains))
+    }
+
+    fn constrain_segments(&mut self, chains: &[Vec<FixedVertexHandle>], segs: &[(u32, u32)], marks: &mut Vec<(u32, u32)>) {
+        for chain in chains {
+            for w in chain.windows(2) {
+                add_constraint(&mut self.cdt, w[0], w[1]);
+            }
+        }
+        for &(p, q) in segs {
+            let (Some(&a), Some(&b)) = (self.handle_of.get(&p), self.handle_of.get(&q)) else { continue };
+            if a == b {
+                continue;
+            }
+            let shared = self.side_mask[a.index()] & self.side_mask[b.index()];
+            if shared != 0 {
+                let ch = &chains[shared.trailing_zeros() as usize];
+                if let (Some(ia), Some(ib)) = (ch.iter().position(|&h| h == a), ch.iter().position(|&h| h == b)) {
+                    for idx in ia.min(ib)..ia.max(ib) {
+                        marks.push((self.pid_of[ch[idx].index()], self.pid_of[ch[idx + 1].index()]));
+                    }
+                }
+                continue;
+            }
+            add_constraint(&mut self.cdt, a, b);
+        }
+    }
+
+    fn lift_split_vertices(&mut self, ctx: &mut Ctx, c2: &[DVec2; 3], c3: &[DVec3; 3], uf: &mut UnionFind) {
+        for i in self.pid_of.len()..self.cdt.num_vertices() {
+            let pos = self.cdt.vertex(FixedVertexHandle::from_index(i)).position();
+            let b = bary(DVec2::new(pos.x, pos.y), c2);
+            let p3: DVec3 = c3[0] * b[0] + c3[1] * b[1] + c3[2] * b[2];
+            ctx.pts.push(p3);
+            let id = uf.push();
+            debug_assert_eq!(id as usize, ctx.pts.len() - 1);
+            self.pid_of.push(id);
+            self.side_mask.push(0);
+        }
+    }
+}
+
 fn retri_one(
     ctx: &mut Ctx,
     t: u32,
@@ -98,82 +193,18 @@ fn retri_one(
     let proj = Proj2::from_normal(ctx.normals[t as usize]);
     let c2 = v.map(|i| proj.apply(ctx.pts[i as usize]));
     let c3 = v.map(|i| ctx.pts[i as usize]);
-    let mut cdt = Cdt::new();
-    let mut pid_of: Vec<u32> = Vec::new();
-    let mut handle_of: HashMap<u32, FixedVertexHandle> = HashMap::new();
-    let err = |e: spade::InsertionError| MeshError::BooleanFailed(format!("triangulation: {e:?}"));
-    let mut insert = |cdt: &mut Cdt, pid: u32, p: DVec2, pid_of: &mut Vec<u32>, uf: &mut UnionFind| -> Result<FixedVertexHandle, MeshError> {
-        if let Some(&h) = handle_of.get(&pid) {
-            return Ok(h);
-        }
-        let h = cdt.insert(Point2::new(p.x, p.y)).map_err(err)?;
-        if h.index() < pid_of.len() {
-            uf.union(pid_of[h.index()], pid);
-        } else {
-            pid_of.push(pid);
-        }
-        handle_of.insert(pid, h);
-        Ok(h)
-    };
-    // Boundary chains.
-    let mut outline: HashSet<(usize, usize)> = HashSet::new();
-    let mut on_boundary: HashSet<u32> = HashSet::new();
-    let mut chains: Vec<Vec<FixedVertexHandle>> = Vec::new();
-    for k in 0..3 {
-        let (a, b) = (v[k], v[(k + 1) % 3]);
-        let e = edge_key(a, b);
-        let mut pts = sorted_edge_points(ctx, e);
-        if pts[0] != a {
-            pts.reverse();
-        }
-        let (pa, d) = (ctx.pts[a as usize], ctx.pts[b as usize] - ctx.pts[a as usize]);
-        let l2 = d.length_squared().max(f64::MIN_POSITIVE);
-        let mut chain = Vec::with_capacity(pts.len());
-        for (i, &p) in pts.iter().enumerate() {
-            on_boundary.insert(p);
-            let p2 = if i == 0 {
-                c2[k]
-            } else if i == pts.len() - 1 {
-                c2[(k + 1) % 3]
-            } else {
-                let s = ((ctx.pts[p as usize] - pa).dot(d) / l2).clamp(0.0, 1.0);
-                c2[k].lerp(c2[(k + 1) % 3], s)
-            };
-            chain.push(insert(&mut cdt, p, p2, &mut pid_of, uf)?);
-        }
-        chains.push(chain);
-    }
-    // Interior points.
+    let mut tri_cdt = TriCdt::default();
+    let (on_boundary, chains) = tri_cdt.build_boundary_chains(ctx, v, &c2, uf)?;
     let work = ctx.work.get(&t).cloned().unwrap_or_default();
     for &p in &work.interior {
-        if on_boundary.contains(&p) {
-            continue;
-        }
-        let p2 = clamp_inside(proj.apply(ctx.pts[p as usize]), &c2);
-        insert(&mut cdt, p, p2, &mut pid_of, uf)?;
-    }
-    for chain in &chains {
-        for w in chain.windows(2) {
-            add_constraint(&mut cdt, w[0], w[1]);
-            outline.insert((w[0].index().min(w[1].index()), w[0].index().max(w[1].index())));
+        if !on_boundary.contains(&p) {
+            let p2 = clamp_inside(proj.apply(ctx.pts[p as usize]), &c2);
+            tri_cdt.insert(p, p2, 0, uf)?;
         }
     }
-    for &(p, q) in &work.segs {
-        if let (Some(&a), Some(&b)) = (handle_of.get(&p), handle_of.get(&q)) {
-            add_constraint(&mut cdt, a, b);
-        }
-    }
-    // Vertices created by constraint splitting.
-    for i in pid_of.len()..cdt.num_vertices() {
-        let pos = cdt.vertex(FixedVertexHandle::from_index(i)).position();
-        let b = bary(DVec2::new(pos.x, pos.y), &c2);
-        let p3: DVec3 = c3[0] * b[0] + c3[1] * b[1] + c3[2] * b[2];
-        ctx.pts.push(p3);
-        let id = uf.push();
-        debug_assert_eq!(id as usize, ctx.pts.len() - 1);
-        pid_of.push(id);
-    }
-    collect_faces(&cdt, &pid_of, &outline, t, frags, marks);
+    tri_cdt.constrain_segments(&chains, &work.segs, marks);
+    tri_cdt.lift_split_vertices(ctx, &c2, &c3, uf);
+    collect_faces(&tri_cdt.cdt, &tri_cdt.pid_of, &tri_cdt.side_mask, t, frags, marks);
     Ok(())
 }
 
@@ -182,7 +213,7 @@ fn retri_one(
 fn collect_faces(
     cdt: &Cdt,
     pid_of: &[u32],
-    outline: &HashSet<(usize, usize)>,
+    side_mask: &[u8],
     t: u32,
     frags: &mut Vec<Frag>,
     marks: &mut Vec<(u32, u32)>,
@@ -226,7 +257,7 @@ fn collect_faces(
         }
     }
     for e in edge_faces.keys() {
-        if is_con(e) && !outline.contains(e) {
+        if is_con(e) && (side_mask[e.0] & side_mask[e.1]) == 0 {
             marks.push((pid_of[e.0], pid_of[e.1]));
         }
     }

@@ -28,11 +28,27 @@ impl NurbsSurface {
 
     /// Clamped uniform surface using `grid` as control net.
     pub fn from_grid(grid: &[Vec<DVec3>], du: usize, dv: usize) -> NurbsSurface {
-        let n_u = grid.len();
-        let n_v = grid[0].len();
+        let mut rows: Vec<Vec<DVec3>> = if grid.is_empty() || grid[0].is_empty() {
+            vec![vec![DVec3::ZERO, DVec3::ZERO], vec![DVec3::ZERO, DVec3::ZERO]]
+        } else {
+            let cols = grid[0].len();
+            grid.iter()
+                .map(|r| {
+                    let mut row: Vec<DVec3> = r.iter().copied().take(cols).collect();
+                    let pad = row.last().copied().unwrap_or(DVec3::ZERO);
+                    row.resize(cols.max(2), pad);
+                    row
+                })
+                .collect()
+        };
+        if rows.len() == 1 {
+            rows.push(rows[0].clone());
+        }
+        let n_u = rows.len();
+        let n_v = rows[0].len();
         let du = du.min(n_u - 1).max(1);
         let dv = dv.min(n_v - 1).max(1);
-        let control = grid.iter().flat_map(|r| r.iter().copied()).collect();
+        let control = rows.into_iter().flatten().collect();
         NurbsSurface {
             degree_u: du,
             degree_v: dv,
@@ -77,6 +93,10 @@ impl NurbsSurface {
             }
         }
         let mut skl = vec![vec![DVec3::ZERO; nd + 1]; nd + 1];
+        let w00 = sw[0][0].w;
+        if w00.abs() < 1e-300 {
+            return skl;
+        }
         for k in 0..=nd {
             for l in 0..=(nd - k) {
                 let mut v = sw[k][l].truncate();
@@ -91,7 +111,7 @@ impl NurbsSurface {
                     }
                     v -= v2 * binom(k, i);
                 }
-                skl[k][l] = v / sw[0][0].w;
+                skl[k][l] = v / w00;
             }
         }
         skl

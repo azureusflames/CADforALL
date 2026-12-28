@@ -36,15 +36,9 @@ pub fn snap_point(f: &ViewFeatures, v: &View, cursor: DVec2, tol: f64) -> Option
         .map(|(p, _)| Snap { local: p.p, kind: p.kind })
 }
 
-fn seg_dist(p: DVec2, a: DVec2, b: DVec2) -> f64 {
-    let d = b - a;
-    let t = if d.length_squared() > 0.0 { ((p - a).dot(d) / d.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
-    (a + d * t - p).length()
-}
-
 /// Nearest line or circle within `tol` sheet mm.
 pub fn pick_edge(f: &ViewFeatures, v: &View, cursor: DVec2, tol: f64) -> Option<EdgePick> {
-    let lines = f.lines.iter().map(|l| (EdgePick::Line { a: l[0], b: l[1] }, seg_dist(cursor, v.to_sheet(l[0]), v.to_sheet(l[1]))));
+    let lines = f.lines.iter().map(|l| (EdgePick::Line { a: l[0], b: l[1] }, cad_core::point_segment_distance_2d(cursor, v.to_sheet(l[0]), v.to_sheet(l[1]))));
     let circles = f.circles.iter().map(|c| (EdgePick::Circle { center: c.center, radius: c.radius }, ((v.to_sheet(c.center) - cursor).length() - c.radius * v.scale).abs()));
     lines.chain(circles).filter(|(_, d)| *d <= tol).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(e, _)| e)
 }

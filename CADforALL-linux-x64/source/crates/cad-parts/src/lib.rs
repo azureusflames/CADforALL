@@ -21,7 +21,6 @@ pub mod catalog;
 pub mod error;
 pub mod fit;
 pub mod info;
-mod info_extra;
 pub mod tables;
 
 pub use build::{build_part, BuiltPart, ThreadMark};

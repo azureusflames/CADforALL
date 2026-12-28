@@ -1,6 +1,6 @@
 //! Orthonormal placement frames (AXIS2_PLACEMENT_3D).
 
-use cad_core::{any_perpendicular, DMat4, DVec3};
+use cad_core::{orthonormal_basis_with_hint, DMat4, DVec3};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -16,13 +16,11 @@ impl Frame {
     /// Build from origin, axis (z) and reference direction (x, projected).
     pub fn new(o: DVec3, z: Option<DVec3>, x: Option<DVec3>) -> Frame {
         let z = z.filter(|v| v.length_squared() > 1e-24).map(|v| v.normalize()).unwrap_or(DVec3::Z);
-        let mut x = x.map(|v| v - z * v.dot(z)).unwrap_or(DVec3::ZERO);
-        if x.length_squared() < 1e-20 {
-            x = if z.dot(DVec3::Z).abs() > 0.999_999 { DVec3::X } else { any_perpendicular(z) };
-            x = (x - z * x.dot(z)).normalize();
-        }
-        let x = x.normalize();
-        Frame { o, x, y: z.cross(x), z }
+        let hint = x.filter(|v| (*v - z * v.dot(z)).length_squared() >= 1e-20).unwrap_or_else(|| {
+            if z.dot(DVec3::Z).abs() > 0.999_999 { DVec3::X } else { cad_core::any_perpendicular(z) }
+        });
+        let (x, y, z) = orthonormal_basis_with_hint(z, hint);
+        Frame { o, x, y, z }
     }
     pub fn to_world(&self, l: DVec3) -> DVec3 {
         self.o + self.x * l.x + self.y * l.y + self.z * l.z

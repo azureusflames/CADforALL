@@ -78,13 +78,22 @@ mod tests {
     }
 
     #[test]
-    fn every_schema_is_an_object_schema() {
+    fn every_schema_is_an_object_schema_and_examples_conform() {
         for c in commands() {
             let s = (c.schema)();
             assert_eq!(s["type"], "object", "{}", c.name);
             assert!(!c.summary.is_empty());
             let ex = (c.example)();
             assert_eq!(ex["cmd"], c.name, "example of {}", c.name);
+            let parsed: Result<crate::protocol::Command, _> = serde_json::from_value(ex.clone());
+            assert!(parsed.is_ok(), "example of {} failed Command deserialization: {:?}", c.name, parsed.err());
+            if let (Some(obj), Some(props)) = (ex.as_object(), s["properties"].as_object()) {
+                for key in obj.keys() {
+                    if !matches!(key.as_str(), "cmd" | "id" | "v") {
+                        assert!(props.contains_key(key), "command {} example uses undocumented property '{key}'", c.name);
+                    }
+                }
+            }
         }
     }
 }

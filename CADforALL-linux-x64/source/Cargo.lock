@@ -706,6 +706,7 @@ dependencies = [
 name = "cad-io"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "cad-core",
  "cad-geom",
  "cad-mesh",

@@ -7,7 +7,7 @@
 
 use super::screws::shank;
 use super::shapes::{self, axial_hole, chamfered_hex, external_thread, internal_thread, root_diameter, tap_drill, Profile};
-use super::{unknown_size, ThreadMark};
+use super::{require_row, ThreadMark};
 use crate::catalog::{PartKind, PartSpec};
 use crate::error::{invalid, PResult};
 use crate::tables::hardware::{StandoffRow, DIN976, STANDOFFS};
@@ -15,11 +15,11 @@ use cad_core::DVec3;
 use cad_kernel::{BoolOp, Solid};
 
 pub fn row(spec: &PartSpec) -> PResult<StandoffRow> {
-    STANDOFFS.iter().copied().find(|r| r.size.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&STANDOFFS, spec, |r| r.size)
 }
 
 pub fn rod_row(spec: &PartSpec) -> PResult<(&'static str, f64, f64)> {
-    DIN976.iter().copied().find(|r| r.0.eq_ignore_ascii_case(spec.size.trim())).map_or_else(|| unknown_size(spec), Ok)
+    require_row(&DIN976, spec, |r| r.0)
 }
 
 /// Depth of the female thread from the top of a male–female standoff.
@@ -50,7 +50,10 @@ pub fn build_standoff(feature: u64, spec: &PartSpec, modeled: bool) -> PResult<(
         body = axial_hole(feature, &body, rh, l - t, l + 1.0, false)?;
         if modeled {
             body = external_thread(feature, &body, r.d, r.pitch, -r.stud, r.stud - 0.5 * r.pitch, false)?;
-            body = internal_thread(feature, &body, r.d, r.pitch, l - t + r.pitch, l)?;
+            let z_bot = (l - t + 0.25 * r.pitch).min(l - 0.5 * r.pitch);
+            if l - z_bot > 0.25 * r.pitch {
+                body = shapes::internal_thread_ends(feature, &body, r.d, r.pitch, z_bot, l, [false, true])?;
+            }
         }
         marks.push(ThreadMark {
             origin: DVec3::new(0.0, 0.0, -r.stud),
